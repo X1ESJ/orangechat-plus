@@ -328,6 +328,41 @@ fun ChatDrawerContent(
                 }
             )
 
+            // 有 UI 的插件直接显示在对话列表下方（参考 Operit 交互模式）
+            val uiPlugins = remember(pluginList) {
+                pluginList.filter { it.isEnabled && it.manifest.hasUI() }
+            }
+            if (uiPlugins.isNotEmpty()) {
+                // 与对话列表 1:1 分配剩余空间，内部独立滚动
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.drawer_plugins_group),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                            alpha = settings.displaySetting.drawerItemAlpha
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        items(uiPlugins, key = { it.manifest.id }) { plugin ->
+                            PluginDrawerEntry(
+                                plugin = plugin,
+                                itemAlpha = settings.displaySetting.drawerItemAlpha,
+                                onClick = { openPluginUI(navController, plugin, toaster, context) },
+                            )
+                        }
+                    }
+                }
+            }
+
             // 助手选择器
             AssistantPicker(
                 settings = settings,
@@ -461,29 +496,6 @@ fun ChatDrawerContent(
                         navController.navigate(Screen.Setting)
                     },
                 )
-            }
-
-            // 有 UI 的插件直接显示在侧边栏底部（参考 Operit 交互模式）
-            val uiPlugins = remember(pluginList) {
-                pluginList.filter { it.isEnabled && it.manifest.hasUI() }
-            }
-            if (uiPlugins.isNotEmpty()) {
-                Spacer(modifier = Modifier.heightIn(min = 4.dp))
-                Text(
-                    text = stringResource(R.string.drawer_plugins_group),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = settings.displaySetting.drawerItemAlpha
-                    ),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-                uiPlugins.forEach { plugin ->
-                    PluginDrawerEntry(
-                        plugin = plugin,
-                        itemAlpha = settings.displaySetting.drawerItemAlpha,
-                        onClick = { openPluginUI(navController, plugin, toaster, context) },
-                    )
-                }
             }
         }
         }

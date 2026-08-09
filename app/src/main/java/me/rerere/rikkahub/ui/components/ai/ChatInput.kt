@@ -84,6 +84,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -103,6 +105,8 @@ import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowUp02
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.FullScreen
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.hugeicons.stroke.Smile
 import me.rerere.hugeicons.stroke.Voice
 import me.rerere.hugeicons.stroke.Zap
@@ -202,6 +206,7 @@ fun ChatInput(
     }
 
     val context = LocalContext.current
+    val navController = LocalNavController.current
     val filesManager: FilesManager = koinInject()
     val asr = LocalASRState.current
     val asrState by asr.state.collectAsState()
@@ -611,18 +616,7 @@ fun ChatInput(
 
                             }
 
-                            ActionIconButton(
-                                onClick = {
-                                    expandToggle(ExpandState.Sticker)
-                                }) {
-                                Icon(
-                                    imageVector = if (expand == ExpandState.Sticker) HugeIcons.Cancel01 else HugeIcons.Smile,
-                                    contentDescription = stringResource(R.string.chat_input_sticker),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-
+                            // 添加/附件（第一位）
                             ActionIconButton(
                                 onClick = {
                                     expandToggle(ExpandState.Files)
@@ -633,45 +627,26 @@ fun ChatInput(
                                 )
                             }
 
-                            // Voice button: click to record, click again to stop and send
-                            // 通话进行中禁用, 避免两路麦克风冲突
-                            if ((asrState.isAvailable || asrState.isRecording) && !isVoiceCallActive) {
-                                ActionIconButton(
-                                    onClick = {
-                                        when (asrState.status) {
-                                            ASRStatus.Listening -> {
-                                                asr.stop()
-                                            }
-                                            ASRStatus.Idle, ASRStatus.Error -> {
-                                                if (!asrPermission.allRequiredPermissionsGranted) {
-                                                    asrPermission.requestPermissions()
-                                                } else {
-                                                    voiceMessageMode = true
-                                                    asr.start { transcript ->
-                                                        // Ignore transcript in voice message mode
-                                                    }
-                                                }
-                                            }
-                                            ASRStatus.Connecting, ASRStatus.Stopping -> {}
-                                        }
-                                    }
-                                ) {
-                                    if (asrState.isRecording) {
-                                        androidx.compose.material3.CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
+                            // 表情（第二位）：用紧凑 "^_^" 文本占位，视觉上约一个全角字符
+                            ActionIconButton(
+                                onClick = {
+                                    expandToggle(ExpandState.Sticker)
+                                }) {
+                                Text(
+                                    text = "^_^",
+                                    fontSize = 14.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (expand == ExpandState.Sticker) {
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        Icon(
-                                            imageVector = HugeIcons.Voice,
-                                            contentDescription = "Voice",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
                             }
+
+                            // 语音输入按钮已按需求移除（私用精简）
 
                             AnimatedVisibility(
                                 visible = !asrState.isRecording,
@@ -801,11 +776,28 @@ fun ChatInput(
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.sticker_panel_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.sticker_panel_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(
+                                    onClick = { navController.navigate(Screen.SettingStickers) }
+                                ) {
+                                    Icon(
+                                        imageVector = HugeIcons.Add01,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(2.dp))
+                                    Text(stringResource(R.string.sticker_panel_add))
+                                }
+                            }
                             StickerPicker(
                                 config = settings.stickerSetting,
                                 onStickerSelected = { sticker ->

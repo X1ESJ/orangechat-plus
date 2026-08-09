@@ -6,16 +6,19 @@
 package me.rerere.rikkahub.data.sticker
 
 import kotlinx.serialization.Serializable
+import java.net.URI
 
 /**
  * 一个表情包。
  *
- * [name] 为展示名称（取图片文件名去扩展名），[url] 为可通过公开链接访问的图片地址，
+ * [name] 为展示名称（取图片文件名去扩展名），[group] 为所在分组（Supabase Storage 的
+ * 顶层文件夹名，根目录文件为空字符串），[url] 为可通过公开链接访问的图片地址，
  * 发送时构造成 Markdown 图片链接 `![name](url)`，复用橘瓣现有的 Markdown 渲染能力。
  */
 @Serializable
 data class Sticker(
     val name: String,
+    val group: String = "",
     val url: String,
 )
 
@@ -34,7 +37,47 @@ data class StickerSetting(
     /** 三个配置项都填写后视为已配置，才能拉取表情包列表。 */
     fun isConfigured(): Boolean =
         supabaseUrl.isNotBlank() && anonKey.isNotBlank() && bucketName.isNotBlank()
+
+    /**
+     * 返回首个配置错误；null 表示通过基础合法性校验。
+     */
+    fun validationError(): StickerConfigError? {
+        if (supabaseUrl.isBlank()) return StickerConfigError.MissingUrl
+        if (anonKey.isBlank()) return StickerConfigError.MissingAnonKey
+        if (bucketName.isBlank()) return StickerConfigError.MissingBucket
+
+        val parsedUrl = runCatching { URI(supabaseUrl.trim()) }.getOrNull()
+            ?: return StickerConfigError.InvalidUrl
+        if (parsedUrl.scheme !in setOf("http", "https") || parsedUrl.host.isNullOrBlank()) {
+            return StickerConfigError.InvalidUrl
+        }
+
+        val bucket = bucketName.trim()
+        if (!Regex("^[a-z0-9][a-z0-9._-]{0,62}$").matches(bucket)) {
+            return StickerConfigError.InvalidBucket
+        }
+
+        val key = anonKey.trim()
+        if (!key.startsWith("eyJ") || key.length < 20 || key.any { it.isControlCharacter() }) {
+            return StickerConfigError.InvalidAnonKey
+        }
+
+        return null
+    }
 }
+
+/** 是否为 HTTP 头值不允许的控制字符（含 \r \n \t，粘贴 anon key 时常见） */
+internal fun Char.isControlCharacter(): Boolean = code < 0x20 || code == 0x7f
+
+enum class StickerConfigError {
+    MissingUrl,
+    MissingAnonKey,
+    MissingBucket,
+    InvalidUrl,
+    InvalidAnonKey,
+    InvalidBucket,
+}
+
 
 /**
  * 将表情包构造成可发送的 Markdown 图片链接。

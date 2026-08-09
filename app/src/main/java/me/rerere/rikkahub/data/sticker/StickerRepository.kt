@@ -20,6 +20,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 private const val TAG = "StickerRepository"
 
@@ -42,22 +44,31 @@ class StickerRepository(
      * @return 成功时返回表情包列表；失败或未配置时返回失败结果（不抛异常）。
      */
     suspend fun listStickers(config: StickerSetting): Result<List<Sticker>> = withContext(Dispatchers.IO) {
-        if (!config.isConfigured()) {
-            return@withContext Result.failure(
-                IllegalArgumentException("表情包未配置：请在 设置 → 表情包设置 中填写 Supabase 信息")
-            )
+        config.validationError()?.let { error ->
+            return@withContext Result.failure(StickerConfigException(error))
+        }
+        // 即便历史配置里已存了带换行/控制字符的脏 key（例如粘贴时混入多余内容），
+        // 也先清理再构造请求头，避免 OkHttp 对非法 header 值抛 IllegalArgumentException 导致崩溃。
+        val anonKey = config.anonKey.sanitizeAnonKey()
+        if (anonKey.isBlank()) {
+            return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
         }
         val baseUrl = config.supabaseUrl.trimEnd('/')
-        val request = Request.Builder()
-            .url("$baseUrl/storage/v1/object/list/${config.bucketName.trim('/')}")
-            .post(
-                json.encodeToString(
-                    StickerListRequest(prefix = "", limit = 1000, offset = 0)
-                ).toRequestBody(jsonMediaType)
-            )
-            .header("apikey", config.anonKey)
-            .header("Authorization", "Bearer ${config.anonKey}")
-            .build()
+        val request = try {
+            Request.Builder()
+                .url("$baseUrl/storage/v1/object/list/${config.bucketName.trim('/')}")
+                .post(
+                    json.encodeToString(
+                        StickerListRequest(prefix = "", limit = 1000, offset = 0)
+                    ).toRequestBody(jsonMediaType)
+                )
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $anonKey")
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "build sticker request failed", e)
+            return@withContext Result.failure(StickerLoadException.Unknown(e))
+        }
 
         try {
             client.newCall(request).execute().use { response ->
@@ -75,7 +86,15 @@ class StickerRepository(
             }
         } catch (e: Exception) {
             Log.w(TAG, "listStickers error", e)
-            Result.failure(e)
+            Result.failure(
+                when (e) {
+                    is StickerConfigException -> e
+                    is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                    is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                    is IOException -> StickerLoadException.RequestFailed(e)
+                    else -> StickerLoadException.Unknown(e)
+                }
+            )
         }
     }
 
@@ -92,16 +111,28 @@ class StickerRepository(
             val extension = lower.substringAfterLast('.', "")
             if (extension !in STICKER_IMAGE_EXTENSIONS) return@mapNotNull null
 
-            val stickerName = name.substringBeforeLast('.', name)
+            // 分组 = 顶层文件夹名；显示名 = 文件名去扩展名；公开 URL 使用完整路径（含文件夹）
+            val pathParts = name.split('/')
+            val group = if (pathParts.size > 1) pathParts.first() else ""
+            val displayName = pathParts.last().substringBeforeLast('.', pathParts.last())
             val publicUrl = "$baseUrl/storage/v1/object/public/$bucket/${name.encodeUrlPathSegment()}"
-            Sticker(name = stickerName, url = publicUrl)
+            Sticker(name = displayName, group = group, url = publicUrl)
         }
     }
 }
 
+/** 清理 anon key：移除所有控制字符（\r \n \t 等）并 trim，防止历史脏配置引发 OkHttp header 崩溃 */
+internal fun String.sanitizeAnonKey(): String {
+    val cleaned = buildString {
+        for (ch in this@sanitizeAnonKey) {
+            if (!ch.isControlCharacter()) append(ch)
+        }
+    }
+    return cleaned.trim()
+}
+
 /** 对 URL 路径段做百分号编码（保留 / 与 - _ . ~ 及 ASCII 字母数字） */
-internal fun String.encodeUrlPathSegment(): String {
-    val sb = StringBuilder()
+internal fun String.encodeUrlPathSegment(): String {    val sb = StringBuilder()
     for (ch in this) {
         when {
             ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch in "/-_.~" -> sb.append(ch)
@@ -123,3 +154,15 @@ private data class StickerListRequest(
     val limit: Int = 1000,
     val offset: Int = 0,
 )
+
+
+sealed class StickerLoadException(cause: Throwable? = null) : Exception(cause) {
+    class NetworkUnavailable(cause: Throwable? = null) : StickerLoadException(cause)
+    class Timeout(cause: Throwable? = null) : StickerLoadException(cause)
+    class RequestFailed(cause: Throwable? = null) : StickerLoadException(cause)
+    class Unknown(cause: Throwable? = null) : StickerLoadException(cause)
+}
+
+class StickerConfigException(
+    val error: StickerConfigError,
+) : IllegalArgumentException(error.name)

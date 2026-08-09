@@ -15,16 +15,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,12 +47,29 @@ import coil3.compose.AsyncImage
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.sticker.Sticker
+import me.rerere.rikkahub.data.sticker.StickerConfigError
+import me.rerere.rikkahub.data.sticker.StickerConfigException
+import me.rerere.rikkahub.data.sticker.StickerLoadException
 import me.rerere.rikkahub.data.sticker.StickerRepository
 import me.rerere.rikkahub.data.sticker.StickerSetting
 import me.rerere.rikkahub.ui.context.LocalNavController
 import org.koin.compose.koinInject
 
 private val STICKER_GRID_HEIGHT = 280.dp
+
+private sealed interface StickerPickerUiState {
+    data object Loading : StickerPickerUiState
+    data class Ready(val stickers: List<Sticker>) : StickerPickerUiState
+    data class Error(
+        val message: String,
+        val action: StickerPickerAction,
+    ) : StickerPickerUiState
+}
+
+private enum class StickerPickerAction {
+    OpenSettings,
+    Retry,
+}
 
 /**
  * 表情包选择面板。
@@ -62,41 +86,58 @@ fun StickerPicker(
     val repository = koinInject<StickerRepository>()
     val navController = LocalNavController.current
     val context = LocalContext.current
-    var stickers by remember { mutableStateOf<List<Sticker>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var selectedGroup by remember { mutableStateOf("") }
+    var uiState by remember {
+        mutableStateOf<StickerPickerUiState>(StickerPickerUiState.Loading)
+    }
 
-    LaunchedEffect(config) {
-        stickers = null
-        error = null
-        if (!config.isConfigured()) {
-            error = context.getString(R.string.sticker_panel_not_configured)
+    LaunchedEffect(config, reloadKey) {
+        uiState = StickerPickerUiState.Loading
+        config.validationError()?.let { error ->
+            uiState = StickerPickerUiState.Error(
+                message = when (error) {
+                    StickerConfigError.MissingUrl -> context.getString(R.string.sticker_error_missing_url)
+                    StickerConfigError.MissingAnonKey -> context.getString(R.string.sticker_error_missing_anon_key)
+                    StickerConfigError.MissingBucket -> context.getString(R.string.sticker_error_missing_bucket)
+                    StickerConfigError.InvalidUrl -> context.getString(R.string.sticker_error_invalid_url)
+                    StickerConfigError.InvalidAnonKey -> context.getString(R.string.sticker_error_invalid_anon_key)
+                    StickerConfigError.InvalidBucket -> context.getString(R.string.sticker_error_invalid_bucket)
+                },
+                action = StickerPickerAction.OpenSettings,
+            )
             return@LaunchedEffect
         }
         repository.listStickers(config)
-            .onSuccess { stickers = it }
-            .onFailure { error = context.getString(R.string.sticker_panel_load_failed) }
+            .onSuccess { uiState = StickerPickerUiState.Ready(it) }
+            .onFailure {
+                uiState = StickerPickerUiState.Error(
+                    message = when (it) {
+                        is StickerConfigException -> when (it.error) {
+                            StickerConfigError.MissingUrl -> context.getString(R.string.sticker_error_missing_url)
+                            StickerConfigError.MissingAnonKey -> context.getString(R.string.sticker_error_missing_anon_key)
+                            StickerConfigError.MissingBucket -> context.getString(R.string.sticker_error_missing_bucket)
+                            StickerConfigError.InvalidUrl -> context.getString(R.string.sticker_error_invalid_url)
+                            StickerConfigError.InvalidAnonKey -> context.getString(R.string.sticker_error_invalid_anon_key)
+                            StickerConfigError.InvalidBucket -> context.getString(R.string.sticker_error_invalid_bucket)
+                        }
+                        is StickerLoadException.NetworkUnavailable -> context.getString(R.string.sticker_error_network_unavailable)
+                        is StickerLoadException.Timeout -> context.getString(R.string.sticker_error_timeout)
+                        is StickerLoadException.RequestFailed -> context.getString(R.string.sticker_panel_load_failed)
+                        else -> context.getString(R.string.sticker_panel_load_failed)
+                    },
+                    action = if (it is StickerConfigException) {
+                        StickerPickerAction.OpenSettings
+                    } else {
+                        StickerPickerAction.Retry
+                    },
+                )
+            }
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
-        val currentStickers = stickers
-        val currentError = error
-        when {
-            currentError != null -> {
-                Text(
-                    text = currentError,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(vertical = 32.dp)
-                        .clickable {
-                            navController.navigate(Screen.SettingStickers)
-                        },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-
-            currentStickers == null -> {
+        when (val state = uiState) {
+            StickerPickerUiState.Loading -> {
                 CircularProgressIndicator(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -106,36 +147,110 @@ fun StickerPicker(
                 )
             }
 
-            currentStickers.isEmpty() -> {
-                Text(
-                    text = stringResource(R.string.sticker_panel_empty),
+            is StickerPickerUiState.Error -> {
+                Column(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(vertical = 32.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+                        .padding(vertical = 24.dp, horizontal = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    when (state.action) {
+                        StickerPickerAction.OpenSettings -> {
+                            TextButton(onClick = { navController.navigate(Screen.SettingStickers) }) {
+                                Text(stringResource(R.string.sticker_action_open_settings))
+                            }
+                        }
+                        StickerPickerAction.Retry -> {
+                            Button(onClick = { reloadKey++ }) {
+                                Text(stringResource(R.string.sticker_action_retry))
+                            }
+                        }
+                    }
+                }
             }
 
-            else -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    modifier = Modifier.height(STICKER_GRID_HEIGHT),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(currentStickers, key = { it.url }) { sticker ->
-                        AsyncImage(
-                            model = sticker.url,
-                            contentDescription = sticker.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable { onStickerSelected(sticker) },
-                        )
+            is StickerPickerUiState.Ready -> {
+                if (state.stickers.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.sticker_panel_empty),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(vertical = 32.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    // 分组 tab：全部 + 各顶层文件夹，切换只过滤本地数据、不重新加载（不增加点击步骤）
+                    val groups = remember(state.stickers) {
+                        listOf("") + state.stickers.map { it.group }.distinct().filter { it.isNotBlank() }
+                    }
+                    LaunchedEffect(groups) {
+                        if (selectedGroup !in groups) selectedGroup = ""
+                    }
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(groups, key = { it }) { group ->
+                            val label = if (group.isEmpty()) {
+                                stringResource(R.string.sticker_group_all)
+                            } else {
+                                group
+                            }
+                            Surface(
+                                onClick = { selectedGroup = group },
+                                shape = RoundedCornerShape(50),
+                                color = if (selectedGroup == group) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selectedGroup == group) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val visible = if (selectedGroup.isEmpty()) {
+                        state.stickers
+                    } else {
+                        state.stickers.filter { it.group == selectedGroup }
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier.height(STICKER_GRID_HEIGHT),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(visible, key = { it.url }) { sticker ->
+                            AsyncImage(
+                                model = sticker.url,
+                                contentDescription = sticker.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable { onStickerSelected(sticker) },
+                            )
+                        }
                     }
                 }
             }

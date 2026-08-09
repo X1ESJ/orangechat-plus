@@ -130,7 +130,7 @@ fun SettingAboutPage() {
                         )
 
                         Text(
-                            text = "橘瓣",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.displaySmall,
                         )
                     }
@@ -168,26 +168,18 @@ fun SettingAboutPage() {
                         modifier = Modifier.padding(horizontal = 8.dp),
                     ) {
                         item(
-                            onClick = { context.openUrl("https://github.com/sue1231513/orangechat") },
-                            leadingContent = { Icon(HugeIcons.Earth, null) },
-                            supportingContent = {
-                                Text("https://github.com/sue1231513/orangechat")
-                            },
-                            headlineContent = { Text(stringResource(R.string.about_page_website)) },
-                        )
-                        item(
-                            onClick = { context.openUrl("https://github.com/sue1231513/orangechat") },
+                            onClick = { context.openUrl("https://github.com/X1ESJ/orangechat-plus") },
                             leadingContent = { Icon(HugeIcons.Github, null) },
                             supportingContent = {
-                                Text("https://github.com/sue1231513/orangechat")
+                                Text("https://github.com/X1ESJ/orangechat-plus")
                             },
                             headlineContent = { Text(stringResource(R.string.about_page_github)) },
                         )
                         item(
-                            onClick = { context.openUrl("https://github.com/sue1231513/orangechat/blob/master/LICENSE") },
+                            onClick = { context.openUrl("https://github.com/X1ESJ/orangechat-plus") },
                             leadingContent = { Icon(HugeIcons.File02, null) },
                             supportingContent = {
-                                Text("https://github.com/sue1231513/orangechat/blob/master/LICENSE")
+                                Text("https://github.com/X1ESJ/orangechat-plus")
                             },
                             headlineContent = { Text(stringResource(R.string.about_page_license)) },
                         )
@@ -205,65 +197,6 @@ fun SettingAboutPage() {
                                 Text(stringResource(R.string.about_page_upstream_desc))
                             },
                             headlineContent = { Text(stringResource(R.string.about_page_upstream_name)) },
-                        )
-                    }
-                }
-
-                item {
-                    CardGroup(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) {
-                        item(
-                            onClick = {
-                                navController.navigate(
-                                    Screen.Legal(
-                                        titleRes = R.string.legal_user_agreement_title,
-                                        contentRes = R.string.legal_user_agreement_text
-                                    )
-                                )
-                            },
-                            leadingContent = { Icon(HugeIcons.File02, null) },
-                            supportingContent = { Text(stringResource(R.string.legal_user_agreement_desc)) },
-                            headlineContent = { Text(stringResource(R.string.legal_user_agreement_title)) },
-                        )
-                        item(
-                            onClick = {
-                                navController.navigate(
-                                    Screen.Legal(
-                                        titleRes = R.string.legal_privacy_policy_title,
-                                        contentRes = R.string.legal_privacy_policy_text
-                                    )
-                                )
-                            },
-                            leadingContent = { Icon(HugeIcons.File02, null) },
-                            supportingContent = { Text(stringResource(R.string.legal_privacy_policy_desc)) },
-                            headlineContent = { Text(stringResource(R.string.legal_privacy_policy_title)) },
-                        )
-                        item(
-                            onClick = {
-                                navController.navigate(
-                                    Screen.Legal(
-                                        titleRes = R.string.legal_disclaimer_title,
-                                        contentRes = R.string.legal_disclaimer_text
-                                    )
-                                )
-                            },
-                            leadingContent = { Icon(HugeIcons.SecurityCheck, null) },
-                            supportingContent = { Text(stringResource(R.string.legal_disclaimer_desc)) },
-                            headlineContent = { Text(stringResource(R.string.legal_disclaimer_title)) },
-                        )
-                        item(
-                            onClick = {
-                                navController.navigate(
-                                    Screen.Legal(
-                                        titleRes = R.string.legal_plugin_security_title,
-                                        contentRes = R.string.legal_plugin_security_text
-                                    )
-                                )
-                            },
-                            leadingContent = { Icon(HugeIcons.SecurityCheck, null) },
-                            supportingContent = { Text(stringResource(R.string.legal_plugin_security_desc)) },
-                            headlineContent = { Text(stringResource(R.string.legal_plugin_security_title)) },
                         )
                     }
                 }

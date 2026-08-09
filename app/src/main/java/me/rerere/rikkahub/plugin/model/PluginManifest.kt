@@ -23,7 +23,7 @@ import kotlinx.serialization.json.JsonElement
  * "有 UI 的插件显示在侧边栏"交互模式），无需经过多级设置路径。
  */
 fun PluginManifest.hasUI(): Boolean =
-    ui != null || customPageWebView != null || customPage != null
+    ui != null || customPageWebView != null || customPage == "memory_bank"
 
 /**
  * 插件清单文件 (manifest.json) 对应的数据类

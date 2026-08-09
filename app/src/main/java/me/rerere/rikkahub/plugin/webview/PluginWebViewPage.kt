@@ -30,6 +30,7 @@ import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -42,13 +43,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,6 +88,26 @@ import java.io.File
 
 private const val TAG = "PluginWebViewPage"
 
+private fun File.resolvePluginSandboxPath(relativePath: String): File? {
+    val sanitized = relativePath.replace('\\', '/')
+    if (sanitized.contains("..")) return null
+    val resolved = File(this, sanitized).canonicalFile
+    val base = canonicalFile
+    return if (resolved.path == base.path || resolved.path.startsWith(base.path + File.separator)) {
+        resolved
+    } else {
+        null
+    }
+}
+
+private fun File.resolvePluginSandboxFile(fileName: String): File? {
+    val sanitized = fileName.replace('\\', '/')
+    if (sanitized.contains('/') || sanitized.contains("..")) return null
+    val resolved = File(this, sanitized).canonicalFile
+    val base = canonicalFile
+    return if (resolved.path.startsWith(base.path + File.separator)) resolved else null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PluginWebViewPage(
@@ -93,9 +117,10 @@ fun PluginWebViewPage(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDarkTheme = isSystemInDarkTheme()
     val pluginLoader = koinInject<PluginLoader>()
     val pluginRepository = koinInject<PluginRepository>()
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    var webView by remember(pluginId, htmlEntryPath) { mutableStateOf<WebView?>(null) }
     var pendingImageCallback by remember { mutableStateOf<String?>(null) }
     var pendingFileCallback by remember { mutableStateOf<String?>(null) }
     var pendingBinaryFileCallback by remember { mutableStateOf<String?>(null) }
@@ -105,6 +130,7 @@ fun PluginWebViewPage(
     // State for saveFileAs (SAF CreateDocument)
     var pendingSaveCallbackId by remember { mutableStateOf<String?>(null) }
     var pendingSaveBase64Data by remember { mutableStateOf<String?>(null) }
+    var pageError by remember(pluginId, htmlEntryPath) { mutableStateOf<String?>(null) }
 
     val plugins by pluginManager.plugins.collectAsStateWithLifecycle()
     val pluginInfo = plugins.find { it.manifest.id == pluginId }
@@ -432,6 +458,22 @@ fun PluginWebViewPage(
         }
     }
 
+    LaunchedEffect(isDarkTheme, webView, overlayWebView) {
+        val themeEventScript = "window.dispatchEvent(new CustomEvent('orangechat-theme-change', { detail: { dark: $isDarkTheme } }));"
+        webView?.post {
+            webView?.evaluateJavascript(
+                themeEventScript,
+                null,
+            )
+        }
+        overlayWebView?.post {
+            overlayWebView?.evaluateJavascript(
+                themeEventScript,
+                null,
+            )
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -458,7 +500,7 @@ fun PluginWebViewPage(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        WebView(ctx).apply {
+                        (webView ?: WebView(ctx)).apply {
                             settings.apply {
                                 @SuppressLint("SetJavaScriptEnabled")
                                 javaScriptEnabled = true
@@ -475,6 +517,9 @@ fun PluginWebViewPage(
                                 pluginLoader = pluginLoader,
                                 pluginManager = pluginManager,
                                 pluginRepository = pluginRepository,
+                                onPageError = { errorMessage ->
+                                    pageError = errorMessage
+                                },
                                 onPickImage = { callbackId ->
                                     pendingImageCallback = callbackId
                                     pickImageLauncher.launch(
@@ -779,8 +824,34 @@ fun PluginWebViewPage(
                     },
                     update = { wv ->
                         webView = wv
+                        wv.evaluateJavascript(
+                            "window.dispatchEvent(new CustomEvent('orangechat-theme-change', { detail: { dark: $isDarkTheme } }));",
+                            null,
+                        )
                     }
                 )
+
+                pageError?.let { errorMessage ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier
+                                .background(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                )
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -788,7 +859,15 @@ fun PluginWebViewPage(
     DisposableEffect(Unit) {
         onDispose {
             // Clean up main WebView
-            webView?.destroy()
+            webView?.apply {
+                stopLoading()
+                loadUrl("about:blank")
+                removeAllViews()
+                webChromeClient = null
+                webViewClient = WebViewClient()
+                destroy()
+            }
+            webView = null
             // Clean up overlay WebView
             overlayWebView?.let { overlay ->
                 try {
@@ -797,8 +876,14 @@ fun PluginWebViewPage(
                 } catch (e: Exception) {
                     Log.w(TAG, "Error removing overlay on dispose", e)
                 }
+                overlay.stopLoading()
+                overlay.loadUrl("about:blank")
+                overlay.removeAllViews()
+                overlay.webChromeClient = null
+                overlay.webViewClient = WebViewClient()
                 overlay.destroy()
             }
+            overlayWebView = null
             // Stop timer service
             PomodoroTimerService.stop(context)
         }
@@ -811,6 +896,7 @@ private class PluginWebViewClient(
     private val pluginLoader: PluginLoader,
     private val pluginManager: PluginManager,
     private val pluginRepository: PluginRepository,
+    private val onPageError: (String?) -> Unit,
     private val onPickImage: (callbackId: String) -> Unit,
     private val onPickFile: (callbackId: String) -> Unit,
     private val onPickBinaryFile: (callbackId: String) -> Unit,
@@ -848,7 +934,30 @@ private class PluginWebViewClient(
 
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
+        onPageError(null)
         view?.evaluateJavascript(bridgeJavascript, null)
+    }
+
+    override fun onReceivedError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        error: android.webkit.WebResourceError?
+    ) {
+        super.onReceivedError(view, request, error)
+        if (request?.isForMainFrame == true) {
+            onPageError("插件页面加载失败：${error?.description ?: "未知错误"}")
+        }
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        errorResponse: android.webkit.WebResourceResponse?
+    ) {
+        super.onReceivedHttpError(view, request, errorResponse)
+        if (request?.isForMainFrame == true) {
+            onPageError("插件页面返回错误：HTTP ${errorResponse?.statusCode ?: 0}")
+        }
     }
 
     private fun handleBridgeCall(webView: WebView, url: String) {
@@ -1013,11 +1122,17 @@ private class PluginWebViewClient(
 
             "listFiles" -> {
                 val dirPath = params["dir"] ?: ""
-                val baseDir = if (dirPath.isEmpty()) dataStore.getDataDir()
-                              else File(dataStore.getDataDir(), dirPath)
-                val files = if (baseDir.exists() && baseDir.isDirectory) {
+                val dataDir = dataStore.getDataDir().canonicalFile
+                val baseDir = if (dirPath.isEmpty()) {
+                    dataDir
+                } else {
+                    dataDir.resolvePluginSandboxPath(dirPath)
+                }
+                val files = if (baseDir != null && baseDir.exists() && baseDir.isDirectory) {
                     baseDir.listFiles()?.map { it.name } ?: emptyList()
-                } else emptyList()
+                } else {
+                    emptyList()
+                }
                 val jsonArray = JSONArray(files)
                 webView.post {
                     webView.evaluateJavascript(
@@ -1028,9 +1143,9 @@ private class PluginWebViewClient(
 
             "deleteFile" -> {
                 val fileName = params["fileName"] ?: ""
-                val dir = dataStore.getDataDir()
-                val file = File(dir, fileName)
-                val result = file.delete()
+                val dir = dataStore.getDataDir().canonicalFile
+                val file = dir.resolvePluginSandboxFile(fileName)
+                val result = file?.takeIf { it.exists() && it.isFile }?.delete() == true
                 webView.post {
                     webView.evaluateJavascript(
                         "window.__bridgeResult('${params["callbackId"]}', $result);", null
