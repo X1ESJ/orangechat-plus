@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -14,24 +14,41 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.data.datastore.DisplaySetting
+import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.ui.components.nav.BackButton
 import me.rerere.rikkahub.ui.components.ui.CardGroup
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.theme.CustomColors
 import me.rerere.rikkahub.utils.plus
+import org.koin.compose.koinInject
 
 @Composable
 fun SettingDisplayPage() {
     val navController = LocalNavController.current
+    val settingsStore = koinInject<SettingsStore>()
+    val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
+    val displaySetting = settings.displaySetting
+    val scope = rememberCoroutineScope()
+
+    fun updateDisplaySetting(setting: DisplaySetting) {
+        scope.launch { settingsStore.update { it.copy(displaySetting = setting) } }
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
@@ -79,6 +96,18 @@ fun SettingDisplayPage() {
                         onClick = { navController.navigate(Screen.SettingDisplayIllustration) },
                         headlineContent = { Text("插图素材") },
                         supportingContent = { Text("输入框背景、侧边栏背景、头像挂件") },
+                    )
+                    item(
+                        headlineContent = { Text("气泡磨砂玻璃背景") },
+                        supportingContent = { Text("开启后气泡式用户和 AI 消息背景显示 iOS 风格磨砂玻璃效果") },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.bubbleFrostedGlassEnabled,
+                                onCheckedChange = {
+                                    updateDisplaySetting(displaySetting.copy(bubbleFrostedGlassEnabled = it))
+                                },
+                            )
+                        },
                     )
                     item(
                         onClick = { navController.navigate(Screen.SettingDisplayMessage) },

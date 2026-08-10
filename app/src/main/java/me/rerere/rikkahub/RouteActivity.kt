@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -166,6 +166,7 @@ import me.rerere.rikkahub.ui.pages.setting.SettingQqBotPage
 import me.rerere.rikkahub.plugin.webview.PluginWebViewPage
 import me.rerere.rikkahub.ui.pages.memory.MemoryBankPage
 import me.rerere.rikkahub.ui.components.ui.EmojiPickerPage
+import me.rerere.rikkahub.ui.components.voice.FloatingVoiceCallBall
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
 import me.rerere.rikkahub.ui.pages.translator.TranslatorPage
@@ -847,6 +848,14 @@ entry<Screen.Extensions> {
 
                         }
                     )
+                    // 通话缩小化悬浮球：通话进行中且当前不在通话页时显示
+                    if (backStack.lastOrNull() !is Screen.VoiceCall) {
+                        FloatingVoiceCallBall(
+                            onOpenCall = { convId ->
+                                backStack.add(Screen.VoiceCall(convId))
+                            }
+                        )
+                    }
                     AnimatedVisibility(
                         visible = migrationState is MigrationState.Migrating,
                         enter = fadeIn(),

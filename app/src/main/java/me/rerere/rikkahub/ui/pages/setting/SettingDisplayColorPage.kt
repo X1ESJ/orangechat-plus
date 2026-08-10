@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -63,6 +63,7 @@ fun SettingDisplayColorPage(vm: SettingVM = koinViewModel()) {
     var showChatBackgroundColorPicker by remember { mutableStateOf(false) }
     var showPrimaryColorPicker by remember { mutableStateOf(false) }
     var showInputFieldColorPicker by remember { mutableStateOf(false) }
+    var showVoiceCallListeningTextColorPicker by remember { mutableStateOf(false) }
 
     if (showChatTextColorPicker) {
         ColorPickerDialog(
@@ -126,6 +127,14 @@ fun SettingDisplayColorPage(vm: SettingVM = koinViewModel()) {
             defaultColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             onConfirm = { updateDisplaySetting(displaySetting.copy(inputFieldColor = it)) },
             onDismiss = { showInputFieldColorPicker = false }
+        )
+    }
+    if (showVoiceCallListeningTextColorPicker) {
+        ColorPickerDialog(
+            initialColor = hexStringToArgb(displaySetting.voiceCallListeningTextColor),
+            defaultColor = Color(0xFFC6BD56),
+            onConfirm = { updateDisplaySetting(displaySetting.copy(voiceCallListeningTextColor = argbToHexString(it) ?: "C6BD56")) },
+            onDismiss = { showVoiceCallListeningTextColorPicker = false }
         )
     }
 
@@ -307,8 +316,33 @@ fun SettingDisplayColorPage(vm: SettingVM = koinViewModel()) {
                             }
                         },
                     )
+                    item(
+                        headlineContent = { Text("语音通话聆听字体颜色") },
+                        supportingContent = { Text("聆听状态下字幕文字颜色") },
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .background(
+                                            hexStringToArgb(displaySetting.voiceCallListeningTextColor)?.toComposeColor() ?: Color.Gray,
+                                            CircleShape
+                                        )
+                                )
+                                TextButton(onClick = { showVoiceCallListeningTextColorPicker = true }) { Text("自定义") }
+                                TextButton(onClick = { updateDisplaySetting(displaySetting.copy(voiceCallListeningTextColor = "C6BD56")) }) { Text("重置") }
+                            }
+                        },
+                    )
                 }
             }
         }
     }
 }
+/** "#RRGGBB" 十六进制字符串 -> ARGB Long（解析失败返回 null） */
+private fun hexStringToArgb(hex: String): Long? =
+    runCatching { android.graphics.Color.parseColor("#$hex").toLong() }.getOrNull()
+
+/** ARGB Long -> 大写十六进制 RRGGBB 字符串（null 时返回 null） */
+private fun argbToHexString(argb: Long?): String? =
+    argb?.let { String.format("%06X", it and 0xFFFFFF) }

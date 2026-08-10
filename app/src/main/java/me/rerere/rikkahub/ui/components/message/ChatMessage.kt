@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -18,7 +18,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,9 +56,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,6 +74,15 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.Shader
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
@@ -109,6 +126,7 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.modifier.shimmer
 import me.rerere.rikkahub.ui.components.ui.toComposeColor
 import me.rerere.rikkahub.ui.context.LocalDisplaySettings
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
 import me.rerere.rikkahub.ui.theme.extendColors
 import me.rerere.rikkahub.data.datastore.ChatFontFamily
 import androidx.compose.ui.text.font.Font
@@ -725,6 +743,18 @@ private fun BubbleSurface(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    // 磨砂玻璃模式：替代原气泡背景层（半透明玻璃 + 模糊纹理 + 描边 + 高光 + 柔和阴影）
+    if (LocalDisplaySettings.current.bubbleFrostedGlassEnabled) {
+        FrostedBubbleBox(
+            imagePath = imagePath,
+            cornerRadius = cornerRadius,
+            bubbleAlpha = bubbleAlpha,
+            onClick = onClick,
+            content = content,
+        )
+        return
+    }
+
     val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
     if (hasImage) {
         Box(
@@ -758,6 +788,136 @@ private fun BubbleSurface(
             Column(modifier = Modifier.padding(8.dp)) { content() }
         }
     }
+}
+
+/**
+ * iOS 风格磨砂玻璃气泡背景：
+ * 半透明玻璃层（浅色白 24% / 深色深灰 32%）+ 气泡背景图模糊纹理（API 31+ RenderEffect，
+ * 低版本降级为缩小放大廉价模糊）+ 1dp 半透明描边 + 顶部内高光 + 柔和外阴影。
+ * 文字层独立在上层，始终保持清晰；模糊严格裁剪在气泡圆角内。
+ */
+@Composable
+private fun FrostedBubbleBox(
+    imagePath: String,
+    cornerRadius: Dp,
+    bubbleAlpha: Float,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val dark = LocalDarkMode.current
+    val shape = RoundedCornerShape(cornerRadius)
+    val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
+    val blurred = rememberFrostedBitmap(imagePath.takeIf { hasImage })
+
+    val glassColor = if (dark) {
+        Color(0xFF19191E).copy(alpha = 0.32f * bubbleAlpha)
+    } else {
+        Color.White.copy(alpha = 0.24f * bubbleAlpha)
+    }
+    val strokeColor = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.48f)
+    val highlightColor = if (dark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.55f)
+    val shadowColor = if (dark) Color.Black.copy(alpha = 0.24f) else Color(0xFF141E32).copy(alpha = 0.12f)
+
+    Box(
+        modifier = Modifier
+            .animateContentSize()
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                ambientColor = shadowColor,
+                spotColor = shadowColor,
+                clip = false,
+            )
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        // 模糊纹理层（气泡背景图的模糊版）
+        if (blurred != null) {
+            Image(
+                bitmap = blurred,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        // 半透明玻璃层
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(glassColor)
+        )
+        // 顶部内高光（玻璃边缘受光）
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(0f to highlightColor, 0.14f to Color.Transparent),
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, size.height * 0.14f),
+                    )
+                }
+        )
+        // 内容层：文字/图片始终清晰
+        Column(modifier = Modifier.padding(8.dp)) { content() }
+        // 描边（最上层，半透明浅色）
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(width = 1.dp, color = strokeColor, shape = shape)
+        )
+    }
+}
+
+// ── 模糊位图缓存（全局共享，滚动不重复生成） ──
+private val frostedBlurCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun rememberFrostedBitmap(path: String?): ImageBitmap? {
+    val cached = path?.let { frostedBlurCache[it] }
+    var bitmap by remember(path) { mutableStateOf(cached) }
+    LaunchedEffect(path) {
+        if (path == null || bitmap != null) return@LaunchedEffect
+        val blurred = withContext(Dispatchers.IO) {
+            runCatching {
+                val src = BitmapFactory.decodeFile(path) ?: return@runCatching null
+                blurBitmap(src, 20f)
+            }.getOrNull()
+        }
+        if (blurred != null) {
+            frostedBlurCache[path] = blurred
+            bitmap = blurred
+        }
+    }
+    return bitmap
+}
+
+/** 生成模糊位图：API 31+ 用 RenderEffect 高斯模糊；低版本降级为缩小放大（不会崩溃） */
+private fun blurBitmap(src: Bitmap, radius: Float): ImageBitmap {
+    if (Build.VERSION.SDK_INT >= 31) {
+        val renderNode = RenderNode("frosted_blur")
+        renderNode.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.MIRROR))
+        val recording = renderNode.beginRecording(src.width, src.height)
+        recording.drawBitmap(src, 0f, 0f, null)
+        renderNode.endRecording()
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawRenderNode(renderNode)
+        src.recycle()
+        return out.asImageBitmap()
+    }
+    // 降级：1/4 缩小再放大（廉价模糊）
+    val small = Bitmap.createScaledBitmap(
+        src,
+        (src.width / 4).coerceAtLeast(1),
+        (src.height / 4).coerceAtLeast(1),
+        true
+    )
+    val upscaled = Bitmap.createScaledBitmap(small, src.width, src.height, true)
+    src.recycle()
+    return upscaled.asImageBitmap()
 }
  
 @Composable

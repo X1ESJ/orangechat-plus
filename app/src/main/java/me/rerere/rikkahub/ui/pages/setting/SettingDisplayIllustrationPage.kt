@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -9,6 +9,9 @@ package me.rerere.rikkahub.ui.pages.setting
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,8 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
@@ -92,6 +96,20 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                 destFile.outputStream().use { output -> input.copyTo(output) }
             }
             updateDisplaySetting(displaySetting.copy(drawerBackgroundPath = destFile.absolutePath))
+        }
+    }
+
+    // Voice call background picker launcher
+    val voiceCallBgDir = remember { File(context.filesDir, "voice_call_backgrounds").apply { mkdirs() } }
+    val voiceCallBgPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        uri?.let {
+            val destFile = File(voiceCallBgDir, "voice_call_bg_${System.currentTimeMillis()}.png")
+            context.contentResolver.openInputStream(it)?.use { input ->
+                destFile.outputStream().use { output -> input.copyTo(output) }
+            }
+            updateDisplaySetting(displaySetting.copy(voiceCallBackgroundPath = destFile.absolutePath))
         }
     }
 
@@ -300,6 +318,83 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                     updateDisplaySetting(displaySetting.copy(bubbleImageOverlayEnabled = it))
                                 }
                             )
+                        },
+                    )
+                }
+            }
+
+            // 头像形状：圆形 / 方形（圆角可调）
+            item {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text("头像形状") },
+                ) {
+                    item(
+                        headlineContent = { Text("头像显示形状") },
+                        supportingContent = { Text("圆形或方形（方形可自定义圆角）") },
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = { updateDisplaySetting(displaySetting.copy(avatarShape = "circle")) }
+                                ) { Text(if (displaySetting.avatarShape == "circle") "● 圆形" else "圆形") }
+                                TextButton(
+                                    onClick = { updateDisplaySetting(displaySetting.copy(avatarShape = "square")) }
+                                ) { Text(if (displaySetting.avatarShape == "square") "■ 方形" else "方形") }
+                            }
+                        },
+                    )
+                    if (displaySetting.avatarShape == "square") {
+                        item(
+                            headlineContent = { Text("头像圆角(0=直角)") },
+                            supportingContent = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Slider(
+                                        value = displaySetting.avatarCornerRadius,
+                                        onValueChange = {
+                                            updateDisplaySetting(displaySetting.copy(avatarCornerRadius = it))
+                                        },
+                                        valueRange = 0f..48f,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(text = "${displaySetting.avatarCornerRadius.toInt()}")
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // 语音通话背景图（无图时回落默认背景色）
+            item {
+                CardGroup(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    title = { Text("语音通话") },
+                ) {
+                    item(
+                        headlineContent = { Text("背景图") },
+                        supportingContent = {
+                            Text(
+                                if (displaySetting.voiceCallBackgroundPath.isNotBlank() && File(displaySetting.voiceCallBackgroundPath).exists())
+                                    "当前背景: ${File(displaySetting.voiceCallBackgroundPath).name}"
+                                else "选择一张照片作为语音通话背景图"
+                            )
+                        },
+                        trailingContent = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (displaySetting.voiceCallBackgroundPath.isNotBlank()) {
+                                    TextButton(onClick = {
+                                        File(displaySetting.voiceCallBackgroundPath).delete()
+                                        updateDisplaySetting(displaySetting.copy(voiceCallBackgroundPath = ""))
+                                    }) { Text("清除") }
+                                }
+                                TextButton(onClick = {
+                                    voiceCallBgPicker.launch("image/*")
+                                }) { Text("选择图片") }
+                            }
                         },
                     )
                 }

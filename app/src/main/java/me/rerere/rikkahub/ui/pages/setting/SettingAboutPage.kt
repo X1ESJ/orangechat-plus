@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -65,15 +65,7 @@ fun SettingAboutPage() {
     val context = LocalContext.current
     val navController = LocalNavController.current
     val emojiOptions = remember {
-        listOf(
-            "🎉", "✨", "🌟", "💫", "🎊", "🥳", "🎈", "🎆", "🎇", "🧨",
-            "🌈", "🧧", "🎁", "🍬", "🍭", "🍉", "🍓", "🍒", "🍍", "🥭",
-            "🐱", "🐶", "🦊", "🐼", "🦁", "🐯", "🐵", "🦄",
-            "❤️", "🧡", "💛", "💚", "💙", "💜",
-            "🇨🇳", "🌏", "🌍", "🌎",
-            "🤗", "🤩", "😆", "😺", "😸", "🤡",
-            "💡", "🔥", "💥", "🚀", "⭐", "🌙"
-        )
+        listOf("🌌")
     }
     var logoCenterPx by remember { mutableStateOf(Offset.Zero) }
     Scaffold(
@@ -95,7 +87,7 @@ fun SettingAboutPage() {
         EmojiBurstHost(
             modifier = Modifier.fillMaxSize(),
             emojiOptions = emojiOptions,
-            burstCount = 12
+            burstCount = 6
         ) { onBurst ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -111,11 +103,11 @@ fun SettingAboutPage() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AsyncImage(
-                            model = R.mipmap.ic_launcher,
+                            model = R.mipmap.ic_launcher_foreground,
                             contentDescription = "Logo",
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .size(150.dp)
+                                .size(200.dp)
                                 .onGloballyPositioned { coordinates ->
                                     val position = coordinates.positionInParent()
                                     val size = coordinates.size

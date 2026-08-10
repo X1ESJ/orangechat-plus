@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -221,7 +221,7 @@ private fun AssistantLocalToolContent(
             )
             item(
                 headlineContent = { Text("屏幕自动化") },
-                supportingContent = { Text("点击/滑动/输入/读取界面元素/截图。需在系统设置->无障碍中启用橘瓣") },
+                supportingContent = { Text("点击/滑动/输入/读取界面元素/截图。需在系统设置->无障碍中启用DeepSky") },
                 trailingContent = {
                     Switch(
                         checked = assistant.localTools.contains(LocalToolOption.ScreenAutomation),

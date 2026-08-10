@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -176,7 +176,7 @@ class FloatingBubbleService : Service() {
 
     private fun startForegroundCompat() {
         val notification = androidx.core.app.NotificationCompat.Builder(this, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("橘瓣正在等待你查看…")
+            .setContentTitle("DeepSky正在等待你查看…")
             .setSmallIcon(R.drawable.small_icon)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
@@ -486,7 +486,7 @@ class FloatingBubbleService : Service() {
     private fun screenHeight(): Int = Resources.getSystem().displayMetrics.heightPixels
 
     /**
-     * 从当前主题解析强调色作为球背景；解析失败回退到一个固定的橙色调（呼应"橘瓣"品牌）。
+     * 从当前主题解析强调色作为球背景；解析失败回退到一个固定的橙色调（呼应"DeepSky"品牌）。
      */
     private fun resolveAccentColor(): Int {
         return runCatching {

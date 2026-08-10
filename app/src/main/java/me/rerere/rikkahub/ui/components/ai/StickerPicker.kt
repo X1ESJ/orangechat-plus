@@ -5,26 +5,35 @@
  */
 package me.rerere.rikkahub.ui.components.ai
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
 import me.rerere.rikkahub.R
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.data.sticker.Sticker
@@ -86,8 +97,14 @@ fun StickerPicker(
     val repository = koinInject<StickerRepository>()
     val navController = LocalNavController.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var reloadKey by remember { mutableIntStateOf(0) }
     var selectedGroup by remember { mutableStateOf("") }
+    // 长按管理：重命名 / 删除
+    var menuSticker by remember { mutableStateOf<Sticker?>(null) }
+    var renameTarget by remember { mutableStateOf<Sticker?>(null) }
+    var deleteTarget by remember { mutableStateOf<Sticker?>(null) }
+    var managing by remember { mutableStateOf(false) }
     var uiState by remember {
         mutableStateOf<StickerPickerUiState>(StickerPickerUiState.Loading)
     }
@@ -240,20 +257,120 @@ fun StickerPicker(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(visible, key = { it.url }) { sticker ->
-                            AsyncImage(
-                                model = sticker.url,
-                                contentDescription = sticker.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .clickable { onStickerSelected(sticker) },
-                            )
+                            Box {
+                                AsyncImage(
+                                    model = sticker.url,
+                                    contentDescription = sticker.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .combinedClickable(
+                                            onClick = { onStickerSelected(sticker) },
+                                            onLongClick = { menuSticker = sticker },
+                                        ),
+                                )
+                                DropdownMenu(
+                                    expanded = menuSticker == sticker,
+                                    onDismissRequest = { menuSticker = null },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("重命名") },
+                                        onClick = {
+                                            renameTarget = menuSticker
+                                            menuSticker = null
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("删除") },
+                                        onClick = {
+                                            deleteTarget = menuSticker
+                                            menuSticker = null
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // 重命名对话框
+    renameTarget?.let { target ->
+        var newName by remember(target) { mutableStateOf(target.name.substringBeforeLast('.')) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("重命名表情包") },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("新名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newName.isNotBlank() && !managing,
+                    onClick = {
+                        managing = true
+                        scope.launch {
+                            repository.renameSticker(config, target.name, newName)
+                                .onSuccess {
+                                    reloadKey++
+                                }
+                                .onFailure {
+                                    uiState = StickerPickerUiState.Error(
+                                        message = "重命名失败：${it.message}",
+                                        action = StickerPickerAction.Retry,
+                                    )
+                                }
+                            managing = false
+                            renameTarget = null
+                        }
+                    },
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // 删除确认对话框
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除表情包") },
+            text = { Text("确定要从存储桶中彻底删除「${target.name}」吗？此操作不可恢复。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !managing,
+                    onClick = {
+                        managing = true
+                        scope.launch {
+                            repository.deleteSticker(config, target.name)
+                                .onSuccess {
+                                    reloadKey++
+                                }
+                                .onFailure {
+                                    uiState = StickerPickerUiState.Error(
+                                        message = "删除失败：${it.message}",
+                                        action = StickerPickerAction.Retry,
+                                    )
+                                }
+                            managing = false
+                            deleteTarget = null
+                        }
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+            },
+        )
     }
 }

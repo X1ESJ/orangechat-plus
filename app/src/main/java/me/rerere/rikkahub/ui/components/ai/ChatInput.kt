@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -164,8 +164,7 @@ fun ChatInput(
     onCancelClick: () -> Unit,
     onSendClick: () -> Unit,
     onLongSendClick: () -> Unit,
-    /** 点击表情包后直接发送 Markdown 图片链接（接收方渲染为图片） */
-    onSendSticker: ((markdown: String) -> Unit)? = null,
+    /** 点击表情包后插入输入框（与文字一起发送），不再单独发送 */
     onVoiceMessage: ((url: String, duration: Long, transcript: String) -> Unit)? = null,
     autoStartVoice: Boolean = false,
 ) {
@@ -801,8 +800,8 @@ fun ChatInput(
                             StickerPicker(
                                 config = settings.stickerSetting,
                                 onStickerSelected = { sticker ->
-                                    dismissExpand()
-                                    onSendSticker?.invoke(sticker.toMarkdown())
+                                    // 点选表情插入输入框（可配文字一起发送），保持面板展开方便连续选择
+                                    state.appendText(sticker.toMarkdown())
                                 },
                             )
                         }

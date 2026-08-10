@@ -13,7 +13,7 @@ import java.net.URI
  *
  * [name] 为展示名称（取图片文件名去扩展名），[group] 为所在分组（Supabase Storage 的
  * 顶层文件夹名，根目录文件为空字符串），[url] 为可通过公开链接访问的图片地址，
- * 发送时构造成 Markdown 图片链接 `![name](url)`，复用橘瓣现有的 Markdown 渲染能力。
+ * 发送时构造成 Markdown 图片链接 `![name](url)`，复用DeepSky现有的 Markdown 渲染能力。
  */
 @Serializable
 data class Sticker(
@@ -81,7 +81,7 @@ enum class StickerConfigError {
 
 /**
  * 将表情包构造成可发送的 Markdown 图片链接。
- * 接收方/自身渲染时复用橘瓣现有 Markdown 渲染能力。
+ * 接收方/自身渲染时复用DeepSky现有 Markdown 渲染能力。
  *
  * 对名称中的 Markdown 元字符做转义，防止恶意文件名提前闭合图片语法、
  * 注入任意 Markdown 链接（安全审查项）。

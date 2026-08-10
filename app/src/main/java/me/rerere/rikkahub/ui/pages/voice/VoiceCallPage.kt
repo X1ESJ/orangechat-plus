@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import java.io.File
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,9 +61,11 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Mic01
 import me.rerere.hugeicons.stroke.MicOff01
+import me.rerere.hugeicons.stroke.Minimize01
 import me.rerere.rikkahub.service.VoiceCallService
 import me.rerere.rikkahub.ui.components.ui.permission.PermissionRecordAudio
 import me.rerere.rikkahub.ui.components.ui.permission.rememberPermissionState
+import me.rerere.rikkahub.ui.context.LocalSettings
 import kotlin.uuid.Uuid
 
 private const val TAG = "VoiceCallPage"
@@ -166,17 +171,53 @@ fun VoiceCallPage(
         onBack()
     }
 
+    // 显示设置中的语音通话配色（背景 / 唱片 / 聆听字体）
+    val settings = LocalSettings.current
+    val callBgColor = remember(settings.displaySetting.voiceCallBackgroundColor) {
+        runCatching { Color(android.graphics.Color.parseColor("#${settings.displaySetting.voiceCallBackgroundColor}")) }
+            .getOrDefault(ColorBgWarm)
+    }
+    val listeningColor = remember(settings.displaySetting.voiceCallListeningTextColor) {
+        runCatching { Color(android.graphics.Color.parseColor("#${settings.displaySetting.voiceCallListeningTextColor}")) }
+            .getOrDefault(ColorListening)
+    }
+
+    fun statusAccent(status: VoiceCallStatus): Color = when (status) {
+        VoiceCallStatus.Idle -> ColorIdle
+        VoiceCallStatus.Listening -> listeningColor
+        VoiceCallStatus.Processing -> ColorProcessing
+        VoiceCallStatus.Speaking -> ColorSpeaking
+        VoiceCallStatus.Error -> Color(0xFFE5484D)
+    }
+
     // 随状态平滑过渡的主色 (光球 / 标签 / 背景光晕共用)
     val accentColor by animateColorAsState(
-        targetValue = statusAccentColor(uiState.status),
+        targetValue = statusAccent(uiState.status),
         animationSpec = tween(durationMillis = 800),
         label = "accentColor"
     )
 
-    Box(
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 背景层：优先使用用户选择的背景图，无图时回落默认背景色
+        val voiceCallBgPath = settings.displaySetting.voiceCallBackgroundPath
+        if (voiceCallBgPath.isNotBlank() && File(voiceCallBgPath).exists()) {
+            AsyncImage(
+                model = File(voiceCallBgPath),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(callBgColor)
+            )
+        }
+
+        Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ColorBgWarm)
             // 叠加一层跟随状态的径向暖色光晕, 整屏融入当前状态色
             // (透明度调高, 让背景真的透出暖色, 而不是死黑一片)
             .drawBehind {
@@ -265,10 +306,9 @@ fun VoiceCallPage(
                 )
             }
 
-            // 底部: 只有两个按钮 (ChatGPT 风格)
-            // 左: 静音, 右: 挂断.
+            // 底部: 三个按钮 (ChatGPT 风格) — 静音 / 缩小 / 挂断
             Row(
-                horizontalArrangement = Arrangement.spacedBy(56.dp),
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 64.dp)
             ) {
@@ -289,6 +329,16 @@ fun VoiceCallPage(
                     enabled = canControl
                 )
 
+                // 缩小按钮：回到聊天页继续通话（不挂断，Service 保持运行）
+                ControlButton(
+                    icon = HugeIcons.Minimize01,
+                    contentDescription = "缩小",
+                    onClick = { onBack() },
+                    backgroundColor = Color.White.copy(alpha = 0.15f),
+                    iconTint = Color.White,
+                    enabled = true,
+                )
+
                 // 挂断按钮
                 ControlButton(
                     icon = HugeIcons.Cancel01,
@@ -303,6 +353,7 @@ fun VoiceCallPage(
                 )
             }
         }
+    }
     }
 }
 

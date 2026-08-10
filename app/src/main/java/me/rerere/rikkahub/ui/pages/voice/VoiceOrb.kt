@@ -1,7 +1,8 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 package me.rerere.rikkahub.ui.pages.voice
@@ -20,22 +21,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SweepGradient
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * 流动光球 (ChatGPT 独立语音模式风格)
+ * 声波光晕 + 双星公转 (DeepSky 语音通话主视觉)
  *
- * - 纯色深色背景上, 一个发光的、流动感的圆形光斑
- * - 用 sweepGradient (天蓝色 ↔ 白色) 持续旋转/偏移, 制造"流动"观感
- * - 可选 blur 效果 (Android 12+), 低版本降级为不加 blur
- * - 说话/聆听时球体有呼吸缩放, Processing 时流动速度变快
- * - 不再用正弦波浪线叠加
+ * - 中心：声波光晕（多层扩散圆环 + 中心光斑），随声音强度明暗呼吸
+ * - 两颗星：沿轨道缓慢公转（180° 对称），亮度与大小随声音强度呼吸
+ * - 说话/聆听时呼吸更快更亮，Processing 时公转更快
  */
 @Composable
 fun VoiceOrb(
@@ -48,12 +48,12 @@ fun VoiceOrb(
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "voice_orb")
 
-    // 流动速度: Processing 时更快, 营造"在思考"的感觉
+    // 公转速度: Processing 时更快, 营造"在思考"的感觉
     val rotationDurationMs = when (status) {
         VoiceCallStatus.Processing -> 4000
         VoiceCallStatus.Speaking -> 6000
-        VoiceCallStatus.Listening -> 8000
-        else -> 12000
+        VoiceCallStatus.Listening -> 10000
+        else -> 14000
     }
     val rotation by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -73,24 +73,13 @@ fun VoiceOrb(
         else -> 4000
     }
     val breathe by infiniteTransition.animateFloat(
-        initialValue = 0.9f,
+        initialValue = 0.88f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(breatheDurationMs, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "breathe"
-    )
-
-    // 第二层偏移动画, 让渐变停止点位置持续缓慢变化, 制造"流动"而非简单旋转
-    val shift by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(rotationDurationMs * 2, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shift"
     )
 
     // 振幅 -> 强度
@@ -107,79 +96,90 @@ fun VoiceOrb(
         VoiceCallStatus.Idle -> 0.08f
     }
 
-    val scale = breathe + intensity * 0.3f
+    // 随声音明暗呼吸：振幅越高越亮越大
+    val glow = (intensity * breathe).coerceIn(0f, 1f)
 
-    // 不再用 Modifier.blur 把整个 Canvas 糊掉 —— 那是球发虚难看的元凶.
-    // 发光感由外层多层半透明圆自然实现, 球体本体保持清晰锐利.
     Canvas(
         modifier = modifier.size(size)
     ) {
         val canvasSize = this.size.minDimension
         val center = Offset(canvasSize / 2, canvasSize / 2)
-        val baseRadius = canvasSize / 2 * 0.65f
+        val baseRadius = canvasSize / 2 * 0.62f
 
-        // 外层光晕 (多层半透明圆, 制造发光感, 替代原来的整体 blur)
-        for (i in 5 downTo 1) {
-            val layerRadius = baseRadius * scale * (1f + i * 0.22f)
-            val alpha = (0.05f / i) * (1f + intensity)
-            drawCircle(
-                color = baseColor.copy(alpha = alpha.coerceAtMost(0.25f)),
-                radius = layerRadius,
-                center = center
-            )
-        }
-
-        // 主球体: 旋转的 sweepGradient
-        val mainRadius = baseRadius * scale
-        rotate(degrees = rotation, pivot = center) {
-            // sweepGradient 的颜色数组, shift 参数让停止点位置缓慢变化, 制造流动感
-            val colorStops = arrayOf(
-                0.0f to accentColor.copy(alpha = 0.9f),
-                (0.2f + shift * 0.3f) % 1f to baseColor.copy(alpha = 0.85f),
-                (0.5f + shift * 0.2f) % 1f to accentColor.copy(alpha = 0.7f),
-                (0.8f + shift * 0.25f) % 1f to baseColor.copy(alpha = 0.8f),
-                1.0f to accentColor.copy(alpha = 0.9f)
-            ).sortedBy { it.first }
-
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    colors = colorStops.map { it.second },
-                    center = center
-                ),
-                radius = mainRadius,
-                center = center
-            )
-        }
-
-        // 中心高亮 (径向渐变, 白色 -> 透明, 制造"光斑"核心)
+        // ── 声波光晕：多层扩散圆环 + 中心光斑 ──
+        // 中心光斑（径向渐变，随声音呼吸）
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    accentColor.copy(alpha = 0.6f * (0.5f + intensity)),
-                    accentColor.copy(alpha = 0.2f),
+                    accentColor.copy(alpha = 0.5f * (0.4f + glow)),
+                    accentColor.copy(alpha = 0.15f),
                     Color.Transparent
                 ),
                 center = center,
-                radius = mainRadius * 0.6f
+                radius = baseRadius * (0.55f + glow * 0.2f) * breathe
             ),
-            radius = mainRadius * 0.6f,
+            radius = baseRadius * (0.55f + glow * 0.2f) * breathe,
             center = center
         )
 
-        // 外圈细环 (有强度时显示, 增强动感)
-        if (intensity > 0.15f) {
-            val ringCount = 2
-            for (i in 0 until ringCount) {
-                val phase = ((rotation / 360f + i.toFloat() / ringCount) % 1f)
-                val ringRadius = baseRadius * (1.15f + phase * 0.5f)
-                val ringAlpha = (1f - phase) * 0.35f * intensity
-                drawCircle(
-                    color = baseColor.copy(alpha = ringAlpha),
-                    radius = ringRadius,
-                    center = center,
-                    style = Stroke(width = 2f)
-                )
-            }
+        // 声波扩散环（3 层，从中心向外扩散，随声音增强）
+        val ringCount = 3
+        for (i in 0 until ringCount) {
+            val phase = ((rotation / 360f + i.toFloat() / ringCount) % 1f)
+            val ringRadius = baseRadius * (0.4f + phase * 0.85f + glow * 0.25f) * breathe
+            val ringAlpha = (1f - phase) * 0.45f * (0.3f + glow)
+            drawCircle(
+                color = baseColor.copy(alpha = ringAlpha.coerceIn(0f, 0.45f)),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = 2.5f)
+            )
+        }
+
+        // 底层柔光（极淡，保持整体发光感）
+        drawCircle(
+            color = baseColor.copy(alpha = (0.04f + glow * 0.10f).coerceAtMost(0.18f)),
+            radius = baseRadius * (1.4f + glow * 0.2f),
+            center = center
+        )
+
+        // ── 两颗星：沿轨道缓慢公转（180° 对称），随声音明暗呼吸 ──
+        val orbitRadius = baseRadius * (0.78f + glow * 0.12f) * breathe
+        val starSize = (canvasSize * (0.022f + glow * 0.030f)).coerceAtLeast(4f)
+        for (i in 0 until 2) {
+            val angleDeg = rotation + i * 180f
+            val rad = Math.toRadians(angleDeg.toDouble())
+            val pos = Offset(
+                center.x + (cos(rad) * orbitRadius).toFloat(),
+                center.y + (sin(rad) * orbitRadius).toFloat()
+            )
+            drawStar(
+                center = pos,
+                radius = starSize,
+                color = accentColor.copy(alpha = (0.55f + glow * 0.45f).coerceIn(0f, 1f)),
+                rotationDeg = angleDeg
+            )
         }
     }
+}
+
+/** 绘制五角星（尖角朝上，可旋转） */
+private fun DrawScope.drawStar(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    rotationDeg: Float,
+) {
+    val path = Path()
+    val points = 5
+    val innerRadius = radius * 0.5f
+    for (i in 0 until points * 2) {
+        val r = if (i % 2 == 0) radius else innerRadius
+        val a = Math.toRadians((rotationDeg + i * 180.0 / points).toDouble())
+        val x = center.x + (cos(a) * r).toFloat()
+        val y = center.y + (sin(a) * r).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, color)
 }

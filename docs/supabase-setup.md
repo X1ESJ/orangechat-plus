@@ -88,6 +88,23 @@ using (false)
 with check (false);
 ```
 
+### 4.3 可选：允许在 App 内上传表情包
+
+表情包面板右上角的「上传」按钮会把本地图片直接写入存储桶（JPG/PNG/GIF/WebP 等）。
+开启该能力只需给 anon 增加一条 INSERT 策略（仅此一条写策略，不放宽 UPDATE/DELETE）：
+
+```sql
+-- 允许 anon 上传新对象（表情包写入），仍禁止覆盖/删除
+create policy "anon can insert sticker images"
+on storage.objects for insert
+to anon
+with check (bucket_id = 'stickers');
+```
+
+> 注意：
+> - 上传的文件名取自系统选择的原始文件名，重名会覆盖（Storage 同名即覆盖），上传前注意命名。
+> - 若不需要上传能力，保持默认「仅 SELECT」即可，上传按钮会返回权限错误提示。
+
 ## 5. 在应用中配置
 
 打开橘瓣增强版：**设置 → 表情包设置**，填写：
@@ -121,3 +138,25 @@ insert into storage.objects (bucket_id, name, owner) values ('stickers', 'x.png'
 - **表情包面板提示"未配置"**：检查 设置 → 表情包设置 三项是否都已填写。
 - **提示"加载失败"**：检查网络、URL 是否以 `https://` 开头、anon key 是否正确、桶名是否准确。
 - **图片不显示**：确认桶为 Public 或 anon 有 SELECT 权限（见 4.1）。
+
+### 4.4 可选：允许在 App 内重命名 / 删除表情包
+
+表情面板**长按表情包**可重命名或彻底删除（分别走 Storage 的 move / DELETE API）。
+开启这两项能力需要给 anon 增加 UPDATE 与 DELETE 策略（仅针对本桶）：
+
+```sql
+-- 允许 anon 重命名（move = UPDATE 对象元数据）
+create policy "anon can update sticker images"
+on storage.objects for update
+to anon
+using (bucket_id = 'stickers')
+with check (bucket_id = 'stickers');
+
+-- 允许 anon 删除表情包
+create policy "anon can delete sticker images"
+on storage.objects for delete
+to anon
+using (bucket_id = 'stickers');
+```
+
+> 注意：`storage.objects` 的 update 策略对 move 操作生效；若不想开放删除，跳过 DELETE 策略即可，长按删除会返回权限错误提示。

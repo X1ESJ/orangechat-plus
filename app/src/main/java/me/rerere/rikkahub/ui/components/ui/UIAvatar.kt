@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -54,9 +54,24 @@ import me.rerere.rikkahub.data.event.AppEvent
 import me.rerere.rikkahub.data.event.AppEventBus
 import me.rerere.rikkahub.data.files.FilesManager
 import me.rerere.rikkahub.data.model.Avatar
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalSettings
 import me.rerere.rikkahub.ui.hooks.rememberAvatarShape
 import org.koin.compose.koinInject
+
+@Composable
+private fun avatarShape(loading: Boolean): androidx.compose.ui.graphics.Shape {
+    val settings = LocalSettings.current
+    return if (loading) {
+        rememberAvatarShape(loading)
+    } else if (settings.displaySetting.avatarShape == "square") {
+        RoundedCornerShape(settings.displaySetting.avatarCornerRadius.dp)
+    } else {
+        CircleShape
+    }
+}
 
 @Composable
 fun TextAvatar(
@@ -67,7 +82,7 @@ fun TextAvatar(
 ) {
     Box(
         modifier = modifier
-            .clip(shape = rememberAvatarShape(loading))
+            .clip(shape = avatarShape(loading))
             .background(color)
             .size(32.dp),
         contentAlignment = Alignment.Center
@@ -128,7 +143,7 @@ fun UIAvatar(
 
     Box(modifier = modifier.size(32.dp)) {
         Surface(
-            shape = rememberAvatarShape(loading),
+            shape = avatarShape(loading),
             modifier = Modifier.fillMaxSize(),
             onClick = {
                 onClick?.invoke()

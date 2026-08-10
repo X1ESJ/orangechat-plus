@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonElement
 /**
  * 插件是否带有可独立打开的 UI 页面。
  *
- * 判定规则（适配橘瓣 manifest 的三种 UI 形态）：
+ * 判定规则（适配DeepSky manifest 的三种 UI 形态）：
  * - [PluginManifest.ui]：声明式 UI（Compose 渲染）
  * - [PluginManifest.customPageWebView]：WebView 自定义页面
  * - [PluginManifest.customPage]：内置页面（如 memory_bank）

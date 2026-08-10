@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -24,7 +24,7 @@ import me.rerere.rikkahub.BuildConfig
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-// 更新检查源：橘瓣自己的 GitHub Releases
+// 更新检查源：DeepSky自己的 GitHub Releases
 private const val GITHUB_OWNER = "sue1231513"
 private const val GITHUB_REPO = "orangechat"
 private const val API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
@@ -43,7 +43,7 @@ class UpdateChecker(private val client: OkHttpClient) {
                             .get()
                             .addHeader(
                                 "User-Agent",
-                                "OrangeChat ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
+                                "DeepSky ${BuildConfig.VERSION_NAME} #${BuildConfig.VERSION_CODE}"
                             )
                             .build()
                     ).await()

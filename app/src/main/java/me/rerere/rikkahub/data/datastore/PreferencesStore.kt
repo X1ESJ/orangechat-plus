@@ -1,5 +1,5 @@
 ﻿/*
- * 橘瓣 OrangeChat
+ * DeepSky
  * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
  * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
  */
@@ -713,6 +713,15 @@ data class DisplaySetting(
     val drawerBackgroundPath: String = "",
     // 侧边栏元素透明度
     val drawerItemAlpha: Float = 1f,
+    // 头像形状: "circle" 圆形 / "square" 方形(圆角可调)
+    val avatarShape: String = "circle",
+    val avatarCornerRadius: Float = 12f,
+    // 语音通话界面配色（十六进制 RRGGBB）
+    val voiceCallBackgroundColor: String = "241A0B",
+    val voiceCallDiscColor: String = "4FC3F7",
+    val voiceCallListeningTextColor: String = "C6BD56",
+    // 语音通话背景图（无图时回落到 voiceCallBackgroundColor）
+    val voiceCallBackgroundPath: String = "",
     // 颜色自定义
     val chatTextColor: Long? = null,
     val globalTextColor: Long? = null,
@@ -728,6 +737,8 @@ data class DisplaySetting(
     val assistantBubbleImagePath: String = "",
     val bubbleCornerRadius: Float = 16f,
     val bubbleImageOverlayEnabled: Boolean = false, // 关=纯图片, 开=图片+主题色遮罩
+    // 气泡磨砂玻璃背景（iOS frosted glass 风格，默认关闭）
+    val bubbleFrostedGlassEnabled: Boolean = false,
 )
 
 @Serializable
