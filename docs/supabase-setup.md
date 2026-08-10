@@ -98,12 +98,17 @@ with check (false);
 create policy "anon can insert sticker images"
 on storage.objects for insert
 to anon
-with check (bucket_id = 'stickers');
+with check (
+  bucket_id = 'stickers'
+  -- 限定只写本桶的用户目录（推荐）：所有表情包统一放在 stickers/mine/ 下
+  -- and storage.foldername(name)[1] = 'mine'
+);
 ```
 
 > 注意：
 > - 上传的文件名取自系统选择的原始文件名，重名会覆盖（Storage 同名即覆盖），上传前注意命名。
 > - 若不需要上传能力，保持默认「仅 SELECT」即可，上传按钮会返回权限错误提示。
+> - **用户目录隔离（推荐）**：若多个用户共用同一桶，把对象统一放进一个私有目录（如 `stickers/mine/`），并在每条策略上追加 `and storage.foldername(name)[1] = 'mine'`，即可把 anon 的读写都限定在该目录内；删除/重命名同理。
 
 ## 5. 在应用中配置
 
@@ -159,4 +164,7 @@ to anon
 using (bucket_id = 'stickers');
 ```
 
-> 注意：`storage.objects` 的 update 策略对 move 操作生效；若不想开放删除，跳过 DELETE 策略即可，长按删除会返回权限错误提示。
+> 注意：
+> - `storage.objects` 的 update 策略对 move 操作生效；若不想开放删除，跳过 DELETE 策略即可，长按删除会返回权限错误提示。
+> - 若按用户目录隔离（见 4.3 节），以上每条策略的 `bucket_id = 'stickers'` 后可追加 `and storage.foldername(name)[1] = 'mine'`，把 update/delete 也限定在该目录内。
+> - 重命名/删除成功后 App 会自动刷新列表；move 后旧公开 URL 失效，聊天记录中的旧图片链接将无法再加载。

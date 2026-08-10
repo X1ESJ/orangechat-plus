@@ -199,7 +199,7 @@
       android:name=".data.service.ProactiveMessageReceiver"
       android:exported="true">
       <intent-filter>
-        <action android:name="me.rerere.orangechat.PROACTIVE_MESSAGE" />
+        <action android:name="ly.orangechat.deepsky.PROACTIVE_MESSAGE" />
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>
     </receiver>
@@ -260,7 +260,7 @@
       android:name=".data.service.SupabaseSyncReceiver"
       android:exported="true">
       <intent-filter>
-        <action android:name="me.rerere.orangechat.SUPABASE_SYNC" />
+        <action android:name="ly.orangechat.deepsky.SUPABASE_SYNC" />
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>
     </receiver>
@@ -270,7 +270,7 @@
       android:name=".data.service.DailySummaryReceiver"
       android:exported="true">
       <intent-filter>
-        <action android:name="me.rerere.orangechat.DAILY_CRON" />
+        <action android:name="ly.orangechat.deepsky.DAILY_CRON" />
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>
     </receiver>
@@ -374,7 +374,7 @@
       android:name=".service.KeepAliveRestartReceiver"
       android:exported="false">
       <intent-filter>
-        <action android:name="me.rerere.orangechat.RESTART_KEEP_ALIVE" />
+        <action android:name="ly.orangechat.deepsky.RESTART_KEEP_ALIVE" />
       </intent-filter>
     </receiver>
 

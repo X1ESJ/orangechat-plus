@@ -848,14 +848,6 @@ entry<Screen.Extensions> {
 
                         }
                     )
-                    // 通话缩小化悬浮球：通话进行中且当前不在通话页时显示
-                    if (backStack.lastOrNull() !is Screen.VoiceCall) {
-                        FloatingVoiceCallBall(
-                            onOpenCall = { convId ->
-                                backStack.add(Screen.VoiceCall(convId))
-                            }
-                        )
-                    }
                     AnimatedVisibility(
                         visible = migrationState is MigrationState.Migrating,
                         enter = fadeIn(),
@@ -887,6 +879,15 @@ entry<Screen.Extensions> {
                                 }
                             }
                         }
+                    }
+                    // 通话缩小化悬浮球：通话进行中且当前不在通话页时显示。
+                    // 放在根 Box 最上层（迁移遮罩之后），避免被其他层拦截点击。
+                    if (backStack.lastOrNull() !is Screen.VoiceCall) {
+                        FloatingVoiceCallBall(
+                            onOpenCall = { convId ->
+                                backStack.add(Screen.VoiceCall(convId))
+                            }
+                        )
                     }
                 }
             }

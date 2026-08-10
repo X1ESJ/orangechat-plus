@@ -737,7 +737,9 @@ data class DisplaySetting(
     val assistantBubbleImagePath: String = "",
     val bubbleCornerRadius: Float = 16f,
     val bubbleImageOverlayEnabled: Boolean = false, // 关=纯图片, 开=图片+主题色遮罩
-    // 气泡磨砂玻璃背景（iOS frosted glass 风格，默认关闭）
+    // 气泡透明玻璃背景（半透明 + 描边 + 高光 + 柔和阴影，默认关闭）
+    val bubbleTransparentGlassEnabled: Boolean = false,
+    // 气泡磨砂玻璃背景（Operit 风格：对聊天背景实时模糊，默认关闭）
     val bubbleFrostedGlassEnabled: Boolean = false,
 )
 

@@ -169,11 +169,62 @@ class StickerRepository(
         else -> null
     }
 
-    /**
-     * 重命名存储桶中的表情包文件（Supabase Storage move API）。
-     * 仅传新文件名（自动沿用原扩展名），成功后旧公开 URL 失效、新 URL 生效。
-     */
-    suspend fun renameSticker(config: StickerSetting, oldName: String, newName: String): Result<Unit> =
+    // ── 分组管理 ────────────────────────────────────────────────
+
+    /** 列出存储桶中的全部对象 key（含 .keep 占位与非图片文件），用于分组管理 */
+    suspend fun listAllKeys(config: StickerSetting): Result<List<String>> = withContext(Dispatchers.IO) {
+        config.validationError()?.let { error ->
+            return@withContext Result.failure(StickerConfigException(error))
+        }
+        val anonKey = config.anonKey.sanitizeAnonKey()
+        if (anonKey.isBlank()) {
+            return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
+        }
+        val baseUrl = config.supabaseUrl.trimEnd('/')
+        val request = try {
+            Request.Builder()
+                .url("$baseUrl/storage/v1/object/list/${config.bucketName.trim('/')}")
+                .post(
+                    json.encodeToString(StickerListRequest(prefix = "", limit = 1000, offset = 0))
+                        .toRequestBody(jsonMediaType)
+                )
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $anonKey")
+                .build()
+        } catch (e: Exception) {
+            return@withContext Result.failure(StickerLoadException.Unknown(e))
+        }
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IOException("Supabase 返回错误码 ${response.code}"))
+                }
+                val elements = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonArray
+                    ?: return@withContext Result.failure(IOException("Supabase 返回了无效数据"))
+                Result.success(
+                    elements.mapNotNull { (it as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull }
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(
+                when (e) {
+                    is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                    is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                    is IOException -> StickerLoadException.RequestFailed(e)
+                    else -> StickerLoadException.Unknown(e)
+                }
+            )
+        }
+    }
+
+    /** 校验分组名：非空、不含路径分隔与 .. */
+    private fun validGroupName(name: String): Boolean {
+        val n = name.trim().trim('/')
+        return n.isNotBlank() && !n.contains('/') && !n.contains("..")
+    }
+
+    /** 创建分组：上传 0 字节占位对象 {group}/.keep（列表即可见，面板过滤非图片） */
+    suspend fun createGroup(config: StickerSetting, groupName: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             config.validationError()?.let { error ->
                 return@withContext Result.failure(StickerConfigException(error))
@@ -182,16 +233,223 @@ class StickerRepository(
             if (anonKey.isBlank()) {
                 return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
             }
-            val safeOld = oldName.trim().replace('\\', '/').substringAfterLast('/')
-            var safeNew = newName.trim().replace('\\', '/').substringAfterLast('/')
-            if (safeOld.isBlank() || safeNew.isBlank() || safeOld.contains("..") || safeNew.contains("..")) {
+            val group = groupName.trim().trim('/')
+            if (!validGroupName(group)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid group name"))
+            }
+            val baseUrl = config.supabaseUrl.trimEnd('/')
+            val bucket = config.bucketName.trim('/')
+            val request = try {
+                Request.Builder()
+                    .url("$baseUrl/storage/v1/object/$bucket/${"$group/.keep".encodeUrlPathSegment()}")
+                    .put(ByteArray(0).toRequestBody("application/octet-stream".toMediaType()))
+                    .header("apikey", anonKey)
+                    .header("Authorization", "Bearer $anonKey")
+                    .build()
+            } catch (e: Exception) {
+                return@withContext Result.failure(StickerLoadException.Unknown(e))
+            }
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(IOException("创建分组失败（${response.code}）"))
+                    }
+                    Result.success(Unit)
+                }
+            } catch (e: Exception) {
+                Result.failure(
+                    when (e) {
+                        is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                        is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                        is IOException -> StickerLoadException.RequestFailed(e)
+                        else -> StickerLoadException.Unknown(e)
+                    }
+                )
+            }
+        }
+
+    /** 重命名分组：把组内全部对象（含 .keep）逐个 move 到新前缀 */
+    suspend fun renameGroup(config: StickerSetting, oldGroup: String, newGroup: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val old = oldGroup.trim().trim('/')
+            val new = newGroup.trim().trim('/')
+            if (!validGroupName(old) || !validGroupName(new)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid group name"))
+            }
+            val keys = listAllKeys(config).getOrElse { return@withContext Result.failure(it) }
+            val members = keys.filter { it.startsWith("$old/") }
+            if (members.isEmpty()) return@withContext Result.success(Unit)
+            val anonKey = config.anonKey.sanitizeAnonKey()
+            if (anonKey.isBlank()) {
+                return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
+            }
+            val baseUrl = config.supabaseUrl.trimEnd('/')
+            val bucket = config.bucketName.trim('/')
+            for (key in members) {
+                val dest = "$new/${key.substringAfter('/')}"
+                val request = try {
+                    Request.Builder()
+                        .url("$baseUrl/storage/v1/object/move/$bucket")
+                        .post(json.encodeToString(mapOf("sourceKey" to key, "destinationKey" to dest))
+                            .toRequestBody(jsonMediaType))
+                        .header("apikey", anonKey)
+                        .header("Authorization", "Bearer $anonKey")
+                        .build()
+                } catch (e: Exception) {
+                    return@withContext Result.failure(StickerLoadException.Unknown(e))
+                }
+                try {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            return@withContext Result.failure(IOException("重命名分组失败（${response.code}）"))
+                        }
+                    }
+                } catch (e: Exception) {
+                    return@withContext Result.failure(
+                        when (e) {
+                            is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                            is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                            is IOException -> StickerLoadException.RequestFailed(e)
+                            else -> StickerLoadException.Unknown(e)
+                        }
+                    )
+                }
+            }
+            Result.success(Unit)
+        }
+
+    /** 删除分组：删除组内全部对象（含 .keep） */
+    suspend fun deleteGroup(config: StickerSetting, groupName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val group = groupName.trim().trim('/')
+            if (!validGroupName(group)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid group name"))
+            }
+            val keys = listAllKeys(config).getOrElse { return@withContext Result.failure(it) }
+            val members = keys.filter { it.startsWith("$group/") }
+            if (members.isEmpty()) return@withContext Result.success(Unit)
+            val anonKey = config.anonKey.sanitizeAnonKey()
+            if (anonKey.isBlank()) {
+                return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
+            }
+            val baseUrl = config.supabaseUrl.trimEnd('/')
+            val bucket = config.bucketName.trim('/')
+            for (key in members) {
+                val request = try {
+                    Request.Builder()
+                        .url("$baseUrl/storage/v1/object/$bucket/${key.encodeUrlPathSegment()}")
+                        .delete()
+                        .header("apikey", anonKey)
+                        .header("Authorization", "Bearer $anonKey")
+                        .build()
+                } catch (e: Exception) {
+                    return@withContext Result.failure(StickerLoadException.Unknown(e))
+                }
+                try {
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            return@withContext Result.failure(IOException("删除分组失败（${response.code}）"))
+                        }
+                    }
+                } catch (e: Exception) {
+                    return@withContext Result.failure(
+                        when (e) {
+                            is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                            is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                            is IOException -> StickerLoadException.RequestFailed(e)
+                            else -> StickerLoadException.Unknown(e)
+                        }
+                    )
+                }
+            }
+            Result.success(Unit)
+        }
+
+    /** 移动表情包到指定分组（move API；分组为空串表示移动到根目录） */
+    suspend fun moveSticker(config: StickerSetting, key: String, targetGroup: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            config.validationError()?.let { error ->
+                return@withContext Result.failure(StickerConfigException(error))
+            }
+            val anonKey = config.anonKey.sanitizeAnonKey()
+            if (anonKey.isBlank()) {
+                return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
+            }
+            val safeKey = key.trim().replace('\\', '/').trimStart('/')
+            if (safeKey.isBlank() || safeKey.contains("..")) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid object key"))
+            }
+            val target = targetGroup.trim().trim('/')
+            if (!validGroupName(target)) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid group name"))
+            }
+            val fileName = safeKey.substringAfterLast('/')
+            val dest = if (target.isBlank()) fileName else "$target/$fileName"
+            if (dest == safeKey) return@withContext Result.success(Unit)
+            val baseUrl = config.supabaseUrl.trimEnd('/')
+            val bucket = config.bucketName.trim('/')
+            val request = try {
+                Request.Builder()
+                    .url("$baseUrl/storage/v1/object/move/$bucket")
+                    .post(json.encodeToString(mapOf("sourceKey" to safeKey, "destinationKey" to dest))
+                        .toRequestBody(jsonMediaType))
+                    .header("apikey", anonKey)
+                    .header("Authorization", "Bearer $anonKey")
+                    .build()
+            } catch (e: Exception) {
+                return@withContext Result.failure(StickerLoadException.Unknown(e))
+            }
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(IOException("移动失败（${response.code}）"))
+                    }
+                    Result.success(Unit)
+                }
+            } catch (e: Exception) {
+                Result.failure(
+                    when (e) {
+                        is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                        is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                        is IOException -> StickerLoadException.RequestFailed(e)
+                        else -> StickerLoadException.Unknown(e)
+                    }
+                )
+            }
+        }
+
+    /**
+     * 重命名存储桶中的表情包（Supabase Storage move API）。
+     *
+     * [oldKey] 为完整对象路径（可含分组前缀）；[newName] 仅传新文件名，
+     * 自动沿用原扩展名并保留原分组目录。成功后旧公开 URL 失效、新 URL 生效。
+     */
+    suspend fun renameSticker(config: StickerSetting, oldKey: String, newName: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            config.validationError()?.let { error ->
+                return@withContext Result.failure(StickerConfigException(error))
+            }
+            val anonKey = config.anonKey.sanitizeAnonKey()
+            if (anonKey.isBlank()) {
+                return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
+            }
+            // 完整对象路径：保留分组前缀，仅替换文件名部分
+            val safeOld = oldKey.trim().replace('\\', '/').trimStart('/')
+            val prefix = safeOld.substringBeforeLast('/', "")
+            val oldFile = safeOld.substringAfterLast('/', safeOld)
+            if (safeOld.isBlank() || safeOld.contains("..") || oldFile.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid object key"))
+            }
+            var newFile = newName.trim().replace('\\', '/').substringAfterLast('/')
+            if (newFile.isBlank() || newFile.contains("..")) {
                 return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
             }
             // 保持扩展名：输入不带扩展名时自动沿用原扩展名
-            val ext = safeOld.substringAfterLast('.', "")
-            if (ext.isNotBlank() && !safeNew.substringAfterLast('.', "").equals(ext, ignoreCase = true)) {
-                safeNew = "$safeNew.$ext"
+            val ext = oldFile.substringAfterLast('.', "")
+            if (ext.isNotBlank() && !newFile.substringAfterLast('.', "").equals(ext, ignoreCase = true)) {
+                newFile = "$newFile.$ext"
             }
+            val safeNew = if (prefix.isBlank()) newFile else "$prefix/$newFile"
             val baseUrl = config.supabaseUrl.trimEnd('/')
             val bucket = config.bucketName.trim('/')
             val request = try {
@@ -230,8 +488,11 @@ class StickerRepository(
             }
         }
 
-    /** 从存储桶中彻底删除一个表情包文件（Supabase Storage DELETE API） */
-    suspend fun deleteSticker(config: StickerSetting, fileName: String): Result<Unit> =
+    /**
+     * 从存储桶中彻底删除一个表情包（Supabase Storage remove API，即对象 DELETE）。
+     * [key] 为完整对象路径（可含分组前缀）。
+     */
+    suspend fun deleteSticker(config: StickerSetting, key: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             config.validationError()?.let { error ->
                 return@withContext Result.failure(StickerConfigException(error))
@@ -240,15 +501,15 @@ class StickerRepository(
             if (anonKey.isBlank()) {
                 return@withContext Result.failure(StickerConfigException(StickerConfigError.InvalidAnonKey))
             }
-            val safeName = fileName.trim().replace('\\', '/').substringAfterLast('/')
-            if (safeName.isBlank() || safeName.contains("..")) {
-                return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
+            val safeKey = key.trim().replace('\\', '/').trimStart('/')
+            if (safeKey.isBlank() || safeKey.contains("..")) {
+                return@withContext Result.failure(IllegalArgumentException("Invalid object key"))
             }
             val baseUrl = config.supabaseUrl.trimEnd('/')
             val bucket = config.bucketName.trim('/')
             val request = try {
                 Request.Builder()
-                    .url("$baseUrl/storage/v1/object/$bucket/${safeName.encodeUrlPathSegment()}")
+                    .url("$baseUrl/storage/v1/object/$bucket/${safeKey.encodeUrlPathSegment()}")
                     .delete()
                     .header("apikey", anonKey)
                     .header("Authorization", "Bearer $anonKey")
@@ -291,12 +552,12 @@ class StickerRepository(
             val extension = lower.substringAfterLast('.', "")
             if (extension !in STICKER_IMAGE_EXTENSIONS) return@mapNotNull null
 
-            // 分组 = 顶层文件夹名；显示名 = 文件名去扩展名；公开 URL 使用完整路径（含文件夹）
+            // 分组 = 顶层文件夹名；显示名 = 文件名去扩展名；key = 完整对象路径；公开 URL 使用完整路径（含文件夹）
             val pathParts = name.split('/')
             val group = if (pathParts.size > 1) pathParts.first() else ""
             val displayName = pathParts.last().substringBeforeLast('.', pathParts.last())
             val publicUrl = "$baseUrl/storage/v1/object/public/$bucket/${name.encodeUrlPathSegment()}"
-            Sticker(name = displayName, group = group, url = publicUrl)
+            Sticker(key = name, name = displayName, group = group, url = publicUrl)
         }
     }
 }

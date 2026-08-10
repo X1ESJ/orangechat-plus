@@ -74,14 +74,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.RenderEffect
-import android.graphics.RenderNode
-import android.graphics.Shader
-import android.os.Build
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -743,16 +735,26 @@ private fun BubbleSurface(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    // 磨砂玻璃模式：替代原气泡背景层（半透明玻璃 + 模糊纹理 + 描边 + 高光 + 柔和阴影）
-    if (LocalDisplaySettings.current.bubbleFrostedGlassEnabled) {
-        FrostedBubbleBox(
-            imagePath = imagePath,
-            cornerRadius = cornerRadius,
-            bubbleAlpha = bubbleAlpha,
-            onClick = onClick,
-            content = content,
-        )
-        return
+    val display = LocalDisplaySettings.current
+    when {
+        display.bubbleFrostedGlassEnabled -> {
+            FrostedGlassBubbleBox(
+                cornerRadius = cornerRadius,
+                bubbleAlpha = bubbleAlpha,
+                onClick = onClick,
+                content = content,
+            )
+            return
+        }
+        display.bubbleTransparentGlassEnabled -> {
+            TransparentGlassBubbleBox(
+                cornerRadius = cornerRadius,
+                bubbleAlpha = bubbleAlpha,
+                onClick = onClick,
+                content = content,
+            )
+            return
+        }
     }
 
     val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
@@ -790,33 +792,80 @@ private fun BubbleSurface(
     }
 }
 
+/** 玻璃层统一视觉参数（浅色/深色主题适配） */
+private data class GlassStyle(
+    val glassColor: Color,
+    val strokeColor: Color,
+    val highlightColor: Color,
+    val shadowColor: Color,
+)
+
+@Composable
+private fun glassStyle(bubbleAlpha: Float): GlassStyle {
+    val dark = LocalDarkMode.current
+    return GlassStyle(
+        glassColor = if (dark) {
+            Color(0xFF19191E).copy(alpha = 0.32f * bubbleAlpha)
+        } else {
+            Color.White.copy(alpha = 0.24f * bubbleAlpha)
+        },
+        strokeColor = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.48f),
+        highlightColor = if (dark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.55f),
+        shadowColor = if (dark) Color.Black.copy(alpha = 0.24f) else Color(0xFF141E32).copy(alpha = 0.12f),
+    )
+}
+
 /**
- * iOS 风格磨砂玻璃气泡背景：
- * 半透明玻璃层（浅色白 24% / 深色深灰 32%）+ 气泡背景图模糊纹理（API 31+ RenderEffect，
- * 低版本降级为缩小放大廉价模糊）+ 1dp 半透明描边 + 顶部内高光 + 柔和外阴影。
- * 文字层独立在上层，始终保持清晰；模糊严格裁剪在气泡圆角内。
+ * 透明玻璃气泡：半透明玻璃层 + 1dp 半透明描边 + 顶部内高光 + 柔和外阴影，
+ * 不对背景做模糊（与既有消息显示风格一致）。
  */
 @Composable
-private fun FrostedBubbleBox(
-    imagePath: String,
+private fun TransparentGlassBubbleBox(
     cornerRadius: Dp,
     bubbleAlpha: Float,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val dark = LocalDarkMode.current
-    val shape = RoundedCornerShape(cornerRadius)
-    val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
-    val blurred = rememberFrostedBitmap(imagePath.takeIf { hasImage })
+    GlassBubbleBox(
+        cornerRadius = cornerRadius,
+        bubbleAlpha = bubbleAlpha,
+        onClick = onClick,
+        frostedTexture = null,
+        content = content,
+    )
+}
 
-    val glassColor = if (dark) {
-        Color(0xFF19191E).copy(alpha = 0.32f * bubbleAlpha)
-    } else {
-        Color.White.copy(alpha = 0.24f * bubbleAlpha)
-    }
-    val strokeColor = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.48f)
-    val highlightColor = if (dark) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.55f)
-    val shadowColor = if (dark) Color.Black.copy(alpha = 0.24f) else Color(0xFF141E32).copy(alpha = 0.12f)
+/**
+ * 磨砂玻璃气泡（Operit 风格）：对聊天背景（壁纸）实时模糊后铺在气泡背景，
+ * 叠加半透明玻璃层 + 描边 + 高光 + 阴影；模糊图由 ChatPage 生成一次全局共享，
+ * 长消息列表滚动不重复模糊。无壁纸时自动降级为透明玻璃效果。
+ */
+@Composable
+private fun FrostedGlassBubbleBox(
+    cornerRadius: Dp,
+    bubbleAlpha: Float,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    GlassBubbleBox(
+        cornerRadius = cornerRadius,
+        bubbleAlpha = bubbleAlpha,
+        onClick = onClick,
+        frostedTexture = LocalFrostedWallpaper.current,
+        content = content,
+    )
+}
+
+@Composable
+private fun GlassBubbleBox(
+    cornerRadius: Dp,
+    bubbleAlpha: Float,
+    onClick: (() -> Unit)? = null,
+    frostedTexture: ImageBitmap?,
+    content: @Composable () -> Unit,
+) {
+    val style = glassStyle(bubbleAlpha)
+    val shape = RoundedCornerShape(cornerRadius)
 
     Box(
         modifier = Modifier
@@ -824,17 +873,17 @@ private fun FrostedBubbleBox(
             .shadow(
                 elevation = 4.dp,
                 shape = shape,
-                ambientColor = shadowColor,
-                spotColor = shadowColor,
+                ambientColor = style.shadowColor,
+                spotColor = style.shadowColor,
                 clip = false,
             )
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // 模糊纹理层（气泡背景图的模糊版）
-        if (blurred != null) {
+        // 磨砂纹理层（聊天背景的模糊图，严格裁剪在气泡圆角内）
+        if (frostedTexture != null) {
             Image(
-                bitmap = blurred,
+                bitmap = frostedTexture,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),
@@ -844,7 +893,7 @@ private fun FrostedBubbleBox(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(glassColor)
+                .background(style.glassColor)
         )
         // 顶部内高光（玻璃边缘受光）
         Box(
@@ -853,7 +902,7 @@ private fun FrostedBubbleBox(
                 .drawBehind {
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colorStops = arrayOf(0f to highlightColor, 0.14f to Color.Transparent),
+                            colorStops = arrayOf(0f to style.highlightColor, 0.14f to Color.Transparent),
                         ),
                         topLeft = Offset.Zero,
                         size = Size(size.width, size.height * 0.14f),
@@ -866,60 +915,11 @@ private fun FrostedBubbleBox(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .border(width = 1.dp, color = strokeColor, shape = shape)
+                .border(width = 1.dp, color = style.strokeColor, shape = shape)
         )
     }
 }
 
-// ── 模糊位图缓存（全局共享，滚动不重复生成） ──
-private val frostedBlurCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
-
-@Composable
-private fun rememberFrostedBitmap(path: String?): ImageBitmap? {
-    val cached = path?.let { frostedBlurCache[it] }
-    var bitmap by remember(path) { mutableStateOf(cached) }
-    LaunchedEffect(path) {
-        if (path == null || bitmap != null) return@LaunchedEffect
-        val blurred = withContext(Dispatchers.IO) {
-            runCatching {
-                val src = BitmapFactory.decodeFile(path) ?: return@runCatching null
-                blurBitmap(src, 20f)
-            }.getOrNull()
-        }
-        if (blurred != null) {
-            frostedBlurCache[path] = blurred
-            bitmap = blurred
-        }
-    }
-    return bitmap
-}
-
-/** 生成模糊位图：API 31+ 用 RenderEffect 高斯模糊；低版本降级为缩小放大（不会崩溃） */
-private fun blurBitmap(src: Bitmap, radius: Float): ImageBitmap {
-    if (Build.VERSION.SDK_INT >= 31) {
-        val renderNode = RenderNode("frosted_blur")
-        renderNode.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.MIRROR))
-        val recording = renderNode.beginRecording(src.width, src.height)
-        recording.drawBitmap(src, 0f, 0f, null)
-        renderNode.endRecording()
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawRenderNode(renderNode)
-        src.recycle()
-        return out.asImageBitmap()
-    }
-    // 降级：1/4 缩小再放大（廉价模糊）
-    val small = Bitmap.createScaledBitmap(
-        src,
-        (src.width / 4).coerceAtLeast(1),
-        (src.height / 4).coerceAtLeast(1),
-        true
-    )
-    val upscaled = Bitmap.createScaledBitmap(small, src.width, src.height, true)
-    src.recycle()
-    return upscaled.asImageBitmap()
-}
- 
 @Composable
 @Suppress("UnusedCrossTarget")
 internal fun AudioPlayerBubble(url: String) {

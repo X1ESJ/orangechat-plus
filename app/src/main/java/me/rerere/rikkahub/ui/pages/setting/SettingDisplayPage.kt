@@ -98,18 +98,6 @@ fun SettingDisplayPage() {
                         supportingContent = { Text("输入框背景、侧边栏背景、头像挂件") },
                     )
                     item(
-                        headlineContent = { Text("气泡磨砂玻璃背景") },
-                        supportingContent = { Text("开启后气泡式用户和 AI 消息背景显示 iOS 风格磨砂玻璃效果") },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.bubbleFrostedGlassEnabled,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(bubbleFrostedGlassEnabled = it))
-                                },
-                            )
-                        },
-                    )
-                    item(
                         onClick = { navController.navigate(Screen.SettingDisplayMessage) },
                         headlineContent = { Text("消息显示") },
                         supportingContent = { Text("头像、气泡、字体大小、自定义字体") },

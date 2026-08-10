@@ -10,6 +10,7 @@ package me.rerere.rikkahub.ui.components.voice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -19,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Mic01
@@ -55,11 +54,10 @@ fun FloatingVoiceCallBall(
     val configuration = LocalConfiguration.current
     val screenWidth = with(density) { configuration.screenWidthDp.dp.toPx() }
     val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
-    val ballSizePx = with(density) { 56.dp.toPx() }
+    val ballSizePx = with(density) { 40.dp.toPx() }
 
     var offsetX by remember { mutableFloatStateOf(screenWidth - ballSizePx - with(density) { 12.dp.toPx() }) }
     var offsetY by remember { mutableFloatStateOf(screenHeight * 0.55f) }
-    var dragTotal by remember { mutableStateOf(0f) }
 
     Box(
         modifier = modifier
@@ -69,22 +67,22 @@ fun FloatingVoiceCallBall(
             .background(Color.White)
             .shadow(elevation = 6.dp, shape = CircleShape, clip = false)
             .border(width = 1.dp, color = Color.Black.copy(alpha = 0.12f), shape = CircleShape)
-            .pointerInput(Unit) {
+            // 点击与拖拽分离检测：detectTapGestures 处理轻点（无位移），
+            // detectDragGestures 独立处理拖动（位移超过 touch slop 才接管），
+            // 两者互不拦截，点击始终可触发。
+            .pointerInput(convId) {
+                detectTapGestures(onTap = { onOpenCall(convId) })
+            }
+            .pointerInput(screenWidth, screenHeight) {
                 detectDragGestures(
-                    onDragStart = { dragTotal = 0f },
                     onDrag = { change, dragAmount ->
                         change.consume()
-                        dragTotal += abs(dragAmount.x) + abs(dragAmount.y)
                         offsetX = (offsetX + dragAmount.x).coerceIn(0f, screenWidth - ballSizePx)
                         offsetY = (offsetY + dragAmount.y).coerceIn(0f, screenHeight - ballSizePx)
                     },
                     onDragEnd = {
                         // 松手后吸附到最近的屏幕边缘
                         offsetX = if (offsetX < screenWidth / 2f) 0f else screenWidth - ballSizePx
-                        // 位移很小视为点击：打开通话页
-                        if (dragTotal < 24f) {
-                            onOpenCall(convId)
-                        }
                     },
                     onDragCancel = {
                         offsetX = if (offsetX < screenWidth / 2f) 0f else screenWidth - ballSizePx

@@ -12,10 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -25,14 +27,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -145,6 +150,26 @@ fun SettingStickersPage() {
         delay(STICKER_SETTING_SAVE_DEBOUNCE_MS)
         val cleaned = anonKey.sanitizeAnonKey()
         settingsStore.update { it.copy(stickerSetting = StickerSetting(supabaseUrl = url, anonKey = cleaned, bucketName = bucket)) }
+    }
+
+    // ── 分组管理状态 ──
+    var groups by remember { mutableStateOf<List<String>>(emptyList()) }
+    var groupsReloadKey by remember { mutableIntStateOf(0) }
+    var groupBusy by remember { mutableStateOf(false) }
+    var showCreateGroup by remember { mutableStateOf(false) }
+    var renameGroupTarget by remember { mutableStateOf<String?>(null) }
+    var deleteGroupTarget by remember { mutableStateOf<String?>(null) }
+
+    // 加载分组列表（基于全部对象 key 的顶层前缀，含 .keep 占位）
+    LaunchedEffect(groupsReloadKey, url, anonKey, bucket) {
+        val config = StickerSetting(supabaseUrl = url, anonKey = anonKey.sanitizeAnonKey(), bucketName = bucket)
+        if (config.validationError() != null) return@LaunchedEffect
+        repository.listAllKeys(config)
+            .onSuccess { keys ->
+                groups = keys.mapNotNull { key ->
+                    key.substringBefore('/', "").takeIf { it.isNotBlank() }
+                }.distinct().sorted()
+            }
     }
 
     Scaffold(
@@ -272,6 +297,51 @@ fun SettingStickersPage() {
                 }
             }
             item {
+                CardGroup {
+                    item(
+                        headlineContent = { Text("分组管理") },
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (groups.isEmpty()) {
+                                    Text(
+                                        text = "暂无分组，可新建分组并把表情包移动到对应分组",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    groups.forEach { group ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "📁 $group",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(
+                                                enabled = !groupBusy,
+                                                onClick = { renameGroupTarget = group },
+                                            ) { Text("重命名") }
+                                            TextButton(
+                                                enabled = !groupBusy,
+                                                onClick = { deleteGroupTarget = group },
+                                            ) { Text("删除") }
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    enabled = !groupBusy,
+                                    onClick = { showCreateGroup = true },
+                                    modifier = Modifier.align(Alignment.End),
+                                ) { Text("＋ 新建分组") }
+                            }
+                        },
+                    )
+                }
+            }
+            item {
                 Text(
                     text = stringResource(R.string.setting_sticker_security_tip),
                     style = MaterialTheme.typography.bodySmall,
@@ -279,5 +349,117 @@ fun SettingStickersPage() {
                 )
             }
         }
+    }
+
+    // 新建分组对话框
+    if (showCreateGroup) {
+        var groupName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCreateGroup = false },
+            title = { Text("新建分组") },
+            text = {
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it.trim() },
+                    label = { Text("分组名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = groupName.isNotBlank() && !groupBusy,
+                    onClick = {
+                        groupBusy = true
+                        scope.launch {
+                            val config = StickerSetting(
+                                supabaseUrl = url,
+                                anonKey = anonKey.sanitizeAnonKey(),
+                                bucketName = bucket,
+                            )
+                            repository.createGroup(config, groupName)
+                                .onSuccess { groupsReloadKey++ }
+                                .onFailure { }
+                            groupBusy = false
+                            showCreateGroup = false
+                        }
+                    },
+                ) { Text("创建") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateGroup = false }) { Text("取消") }
+            },
+        )
+    }
+
+    // 重命名分组对话框
+    renameGroupTarget?.let { oldGroup ->
+        var groupName by remember(oldGroup) { mutableStateOf(oldGroup) }
+        AlertDialog(
+            onDismissRequest = { renameGroupTarget = null },
+            title = { Text("重命名分组") },
+            text = {
+                OutlinedTextField(
+                    value = groupName,
+                    onValueChange = { groupName = it.trim() },
+                    label = { Text("新分组名称") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = groupName.isNotBlank() && !groupBusy,
+                    onClick = {
+                        groupBusy = true
+                        scope.launch {
+                            val config = StickerSetting(
+                                supabaseUrl = url,
+                                anonKey = anonKey.sanitizeAnonKey(),
+                                bucketName = bucket,
+                            )
+                            repository.renameGroup(config, oldGroup, groupName)
+                                .onSuccess { groupsReloadKey++ }
+                                .onFailure { }
+                            groupBusy = false
+                            renameGroupTarget = null
+                        }
+                    },
+                ) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameGroupTarget = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // 删除分组确认对话框
+    deleteGroupTarget?.let { group ->
+        AlertDialog(
+            onDismissRequest = { deleteGroupTarget = null },
+            title = { Text("删除分组") },
+            text = { Text("确定要删除分组「$group」吗？组内全部表情包将被彻底删除，此操作不可恢复。") },
+            confirmButton = {
+                TextButton(
+                    enabled = !groupBusy,
+                    onClick = {
+                        groupBusy = true
+                        scope.launch {
+                            val config = StickerSetting(
+                                supabaseUrl = url,
+                                anonKey = anonKey.sanitizeAnonKey(),
+                                bucketName = bucket,
+                            )
+                            repository.deleteGroup(config, group)
+                                .onSuccess { groupsReloadKey++ }
+                                .onFailure { }
+                            groupBusy = false
+                            deleteGroupTarget = null
+                        }
+                    },
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteGroupTarget = null }) { Text("取消") }
+            },
+        )
     }
 }

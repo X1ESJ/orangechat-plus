@@ -11,12 +11,14 @@ import java.net.URI
 /**
  * 一个表情包。
  *
- * [name] 为展示名称（取图片文件名去扩展名），[group] 为所在分组（Supabase Storage 的
- * 顶层文件夹名，根目录文件为空字符串），[url] 为可通过公开链接访问的图片地址，
- * 发送时构造成 Markdown 图片链接 `![name](url)`，复用DeepSky现有的 Markdown 渲染能力。
+ * [key] 为 Supabase Storage 中的完整对象路径（可含分组前缀，如 `groupA/cat.png`），
+ * 重命名 / 删除 / 公开 URL 均基于它；[name] 为展示名称（文件名去扩展名），
+ * [group] 为所在分组（顶层文件夹名，根目录文件为空字符串），[url] 为公开访问地址，
+ * 发送时构造成 Markdown 图片链接 `![name](url)`，复用 DeepSky 现有 Markdown 渲染能力。
  */
 @Serializable
 data class Sticker(
+    val key: String = "",
     val name: String,
     val group: String = "",
     val url: String,

@@ -100,9 +100,10 @@ fun StickerPicker(
     val scope = rememberCoroutineScope()
     var reloadKey by remember { mutableIntStateOf(0) }
     var selectedGroup by remember { mutableStateOf("") }
-    // 长按管理：重命名 / 删除
+    // 长按管理：重命名 / 移动 / 删除
     var menuSticker by remember { mutableStateOf<Sticker?>(null) }
     var renameTarget by remember { mutableStateOf<Sticker?>(null) }
+    var moveTarget by remember { mutableStateOf<Sticker?>(null) }
     var deleteTarget by remember { mutableStateOf<Sticker?>(null) }
     var managing by remember { mutableStateOf(false) }
     var uiState by remember {
@@ -283,6 +284,13 @@ fun StickerPicker(
                                         },
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("移动到分组") },
+                                        onClick = {
+                                            moveTarget = menuSticker
+                                            menuSticker = null
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("删除") },
                                         onClick = {
                                             deleteTarget = menuSticker
@@ -318,7 +326,7 @@ fun StickerPicker(
                     onClick = {
                         managing = true
                         scope.launch {
-                            repository.renameSticker(config, target.name, newName)
+                            repository.renameSticker(config, target.key, newName)
                                 .onSuccess {
                                     reloadKey++
                                 }
@@ -352,7 +360,7 @@ fun StickerPicker(
                     onClick = {
                         managing = true
                         scope.launch {
-                            repository.deleteSticker(config, target.name)
+                            repository.deleteSticker(config, target.key)
                                 .onSuccess {
                                     reloadKey++
                                 }
@@ -370,6 +378,67 @@ fun StickerPicker(
             },
             dismissButton = {
                 TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // 移动到分组对话框
+    moveTarget?.let { target ->
+        val groups = remember((uiState as? StickerPickerUiState.Ready)?.stickers) {
+            listOf("") + ((uiState as? StickerPickerUiState.Ready)?.stickers
+                ?.map { it.group }?.distinct()?.filter { it.isNotBlank() } ?: emptyList())
+        }
+        AlertDialog(
+            onDismissRequest = { moveTarget = null },
+            title = { Text("移动到分组") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "「${target.name}」当前分组：${target.group.ifBlank { "根目录" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    groups.forEach { group ->
+                        Surface(
+                            onClick = {
+                                managing = true
+                                scope.launch {
+                                    repository.moveSticker(config, target.key, group)
+                                        .onSuccess { reloadKey++ }
+                                        .onFailure {
+                                            uiState = StickerPickerUiState.Error(
+                                                message = "移动失败：${it.message}",
+                                                action = StickerPickerAction.Retry,
+                                            )
+                                        }
+                                    managing = false
+                                    moveTarget = null
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = if (target.group == group) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            enabled = !managing,
+                        ) {
+                            Text(
+                                text = group.ifBlank { "根目录" },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (target.group == group) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { moveTarget = null }) { Text("取消") }
             },
         )
     }

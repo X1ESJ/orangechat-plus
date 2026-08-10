@@ -308,6 +308,30 @@ fun SettingDisplayMessagePage(vm: SettingVM = koinViewModel()) {
                             }
                         }
                     )
+                    item(
+                        headlineContent = { Text("气泡透明玻璃背景") },
+                        supportingContent = { Text("半透明玻璃质感：透明背景 + 描边 + 高光 + 柔和阴影，不模糊") },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.bubbleTransparentGlassEnabled,
+                                onCheckedChange = {
+                                    updateDisplaySetting(displaySetting.copy(bubbleTransparentGlassEnabled = it))
+                                }
+                            )
+                        },
+                    )
+                    item(
+                        headlineContent = { Text("气泡磨砂玻璃背景") },
+                        supportingContent = { Text("Operit 风格：对聊天背景应用实时模糊效果") },
+                        trailingContent = {
+                            Switch(
+                                checked = displaySetting.bubbleFrostedGlassEnabled,
+                                onCheckedChange = {
+                                    updateDisplaySetting(displaySetting.copy(bubbleFrostedGlassEnabled = it))
+                                }
+                            )
+                        },
+                    )
                 }
             }
 
