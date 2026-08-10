@@ -40,6 +40,7 @@
 ## ⚡ 快速开始
 
 1. **下载 APK**：从 [Releases](https://github.com/X1ESJ/orangechat-plus/releases) 页面获取最新安装包（arm64-v8a）
+   - 应用包名（applicationId）为 `ly.orangechat.deepsky`；与早期版本包名不同，**升级安装前需先卸载旧版**
 2. **表情包配置**：在 Supabase 创建项目与存储桶，按 [docs/supabase-setup.md](docs/supabase-setup.md) 配置 RLS 策略，然后在「设置 → 表情包设置」中填写 Supabase URL / anon key / bucket
 3. **插件侧边栏**：安装带有 UI 的插件后，侧边栏底部自动出现入口
 
