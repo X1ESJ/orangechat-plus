@@ -320,18 +320,6 @@ fun SettingDisplayMessagePage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
-                    item(
-                        headlineContent = { Text("气泡磨砂玻璃背景") },
-                        supportingContent = { Text("Operit 风格：对聊天背景应用实时模糊效果") },
-                        trailingContent = {
-                            Switch(
-                                checked = displaySetting.bubbleFrostedGlassEnabled,
-                                onCheckedChange = {
-                                    updateDisplaySetting(displaySetting.copy(bubbleFrostedGlassEnabled = it))
-                                }
-                            )
-                        },
-                    )
                 }
             }
 

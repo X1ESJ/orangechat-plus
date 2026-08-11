@@ -378,7 +378,7 @@ fun SettingStickersPage() {
                             )
                             repository.createGroup(config, groupName)
                                 .onSuccess { groupsReloadKey++ }
-                                .onFailure { }
+                                .onFailure { e -> android.widget.Toast.makeText(context, "新建分组失败：${e.message}", android.widget.Toast.LENGTH_SHORT).show() }
                             groupBusy = false
                             showCreateGroup = false
                         }
@@ -418,7 +418,7 @@ fun SettingStickersPage() {
                             )
                             repository.renameGroup(config, oldGroup, groupName)
                                 .onSuccess { groupsReloadKey++ }
-                                .onFailure { }
+                                .onFailure { e -> android.widget.Toast.makeText(context, "重命名分组失败：${e.message}", android.widget.Toast.LENGTH_SHORT).show() }
                             groupBusy = false
                             renameGroupTarget = null
                         }

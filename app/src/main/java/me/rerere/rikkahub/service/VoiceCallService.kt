@@ -37,6 +37,7 @@ import me.rerere.rikkahub.RouteActivity
 import me.rerere.rikkahub.VOICE_CALL_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.ui.components.voice.FloatingCallWindow
 import me.rerere.rikkahub.ui.hooks.CustomAsrState
 import me.rerere.rikkahub.ui.hooks.CustomTtsState
 import me.rerere.rikkahub.ui.hooks.createCustomAsrState
@@ -179,6 +180,9 @@ class VoiceCallService : Service(), KoinComponent {
         }
 
         _activeConversationId.value = convIdStr
+
+        // 系统级通话悬浮球：通话开始后显示在其他应用上层（无权限时静默跳过）
+        FloatingCallWindow.show(this, convIdStr)
 
         // 关键修复: 必须先同步调用 startForeground, 用一个初始状态的通知占位.
         // Android 要求 startForegroundService() 调用后 5 秒内必须调用 startForeground(),
@@ -709,6 +713,8 @@ class VoiceCallService : Service(), KoinComponent {
      * 额外复位 _activeConversationId 和移除前台通知.
      */
     fun endCall() {
+        // 移除系统级通话悬浮球
+        FloatingCallWindow.hide()
         vadJob?.cancel()
         speakingMonitorJob?.cancel()
         conversationMonitorJob?.cancel()

@@ -242,7 +242,8 @@ class StickerRepository(
             val request = try {
                 Request.Builder()
                     .url("$baseUrl/storage/v1/object/$bucket/${"$group/.keep".encodeUrlPathSegment()}")
-                    .put(ByteArray(0).toRequestBody("application/octet-stream".toMediaType()))
+                    // Supabase Storage 拒绝 0 字节上传，占位文件写入 1 字节内容
+                    .put(byteArrayOf(' '.code.toByte()).toRequestBody("text/plain".toMediaType()))
                     .header("apikey", anonKey)
                     .header("Authorization", "Bearer $anonKey")
                     .build()

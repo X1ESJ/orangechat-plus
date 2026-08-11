@@ -72,8 +72,6 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.service.ChatError
 import me.rerere.rikkahub.service.VoiceCallService
 import me.rerere.rikkahub.ui.components.ai.ChatInput
-import me.rerere.rikkahub.ui.components.message.LocalFrostedWallpaper
-import me.rerere.rikkahub.ui.components.message.rememberFrostedWallpaper
 import me.rerere.rikkahub.ui.context.LocalNavController
 import me.rerere.rikkahub.ui.context.LocalToaster
 import me.rerere.rikkahub.ui.context.Navigator
@@ -269,14 +267,10 @@ private fun ChatPageContent(
 
     TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
-    // 磨砂玻璃气泡用的聊天壁纸模糊图：仅生成一次，全局共享（缓存优化）
-    val frostedWallpaper = rememberFrostedWallpaper(setting.getCurrentAssistant()?.background)
-
-    CompositionLocalProvider(LocalFrostedWallpaper provides frostedWallpaper) {
-        Surface(
-            color = MaterialTheme.colorScheme.background,
-            modifier = Modifier.fillMaxSize()
-        ) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxSize()
+    ) {
         AssistantBackground(setting = setting)
         Scaffold(
             topBar = {
@@ -483,7 +477,6 @@ private fun ChatPageContent(
                 },
             )
         }
-    }
     }
 }
 

@@ -6,6 +6,10 @@
 
 package me.rerere.rikkahub.ui.pages.setting
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -394,6 +398,39 @@ fun SettingDisplayIllustrationPage(vm: SettingVM = koinViewModel()) {
                                 TextButton(onClick = {
                                     voiceCallBgPicker.launch("image/*")
                                 }) { Text("选择图片") }
+                            }
+                        },
+                    )
+                    // 通话悬浮球权限（系统悬浮窗）
+                    item(
+                        headlineContent = { Text("通话悬浮球") },
+                        supportingContent = { Text("通话缩小时在其他应用上层显示通话入口（需要悬浮窗权限）") },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                                    Settings.canDrawOverlays(context)
+                                if (granted) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "已获得悬浮窗权限",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                } else {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}"),
+                                        )
+                                    )
+                                }
+                            }) {
+                                Text(
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                                        "去授权"
+                                    } else {
+                                        "已授权"
+                                    }
+                                )
                             }
                         },
                     )

@@ -166,7 +166,6 @@ import me.rerere.rikkahub.ui.pages.setting.SettingQqBotPage
 import me.rerere.rikkahub.plugin.webview.PluginWebViewPage
 import me.rerere.rikkahub.ui.pages.memory.MemoryBankPage
 import me.rerere.rikkahub.ui.components.ui.EmojiPickerPage
-import me.rerere.rikkahub.ui.components.voice.FloatingVoiceCallBall
 import me.rerere.rikkahub.ui.pages.share.handler.ShareHandlerPage
 import me.rerere.rikkahub.ui.pages.stats.StatsPage
 import me.rerere.rikkahub.ui.pages.translator.TranslatorPage
@@ -208,6 +207,8 @@ class RouteActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private var pendingOpenCallConvId: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         disableNavigationBarContrast()
@@ -227,6 +228,9 @@ class RouteActivity : ComponentActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "自动启动保活服务失败", e)
         }
+
+        // 从系统悬浮球/通话通知冷启动进入：记录待打开的通话
+        pendingOpenCallConvId = intent?.getStringExtra("openVoiceCallConversationId")
 
         setContent {
             RikkahubTheme {
@@ -355,6 +359,21 @@ class RouteActivity : ComponentActivity() {
 
         val backStack = rememberNavBackStack(startScreen)
         SideEffect { this@RouteActivity.navStack = backStack }
+
+        // 冷启动：从系统悬浮球点击进入时直接打开通话页
+        LaunchedEffect(Unit) {
+            pendingOpenCallConvId?.let { convId ->
+                pendingOpenCallConvId = null
+                navStack?.let { stack ->
+                    val alreadyOnVoiceCall = stack.lastOrNull().let {
+                        it is Screen.VoiceCall && it.conversationId == convId
+                    }
+                    if (!alreadyOnVoiceCall) {
+                        stack.add(Screen.VoiceCall(convId))
+                    }
+                }
+            }
+        }
 
         ShareHandler(backStack)
 
@@ -879,15 +898,6 @@ entry<Screen.Extensions> {
                                 }
                             }
                         }
-                    }
-                    // 通话缩小化悬浮球：通话进行中且当前不在通话页时显示。
-                    // 放在根 Box 最上层（迁移遮罩之后），避免被其他层拦截点击。
-                    if (backStack.lastOrNull() !is Screen.VoiceCall) {
-                        FloatingVoiceCallBall(
-                            onOpenCall = { convId ->
-                                backStack.add(Screen.VoiceCall(convId))
-                            }
-                        )
                     }
                 }
             }

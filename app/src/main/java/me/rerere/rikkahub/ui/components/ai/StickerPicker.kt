@@ -111,7 +111,11 @@ fun StickerPicker(
     }
 
     LaunchedEffect(config, reloadKey) {
-        uiState = StickerPickerUiState.Loading
+        // 静默刷新：首次加载（reloadKey==0）才显示 Loading；
+        // 重命名/删除/分组切换等后续刷新保持当前列表，避免面板闪回
+        if (reloadKey == 0) {
+            uiState = StickerPickerUiState.Loading
+        }
         config.validationError()?.let { error ->
             uiState = StickerPickerUiState.Error(
                 message = when (error) {
@@ -129,6 +133,8 @@ fun StickerPicker(
         repository.listStickers(config)
             .onSuccess { uiState = StickerPickerUiState.Ready(it) }
             .onFailure {
+                // 已有数据时静默失败（保留旧列表，避免闪回），首次加载失败才显示错误
+                if (uiState is StickerPickerUiState.Ready) return@onFailure
                 uiState = StickerPickerUiState.Error(
                     message = when (it) {
                         is StickerConfigException -> when (it.error) {

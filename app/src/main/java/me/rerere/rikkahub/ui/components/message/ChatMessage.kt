@@ -736,25 +736,14 @@ private fun BubbleSurface(
     content: @Composable () -> Unit,
 ) {
     val display = LocalDisplaySettings.current
-    when {
-        display.bubbleFrostedGlassEnabled -> {
-            FrostedGlassBubbleBox(
-                cornerRadius = cornerRadius,
-                bubbleAlpha = bubbleAlpha,
-                onClick = onClick,
-                content = content,
-            )
-            return
-        }
-        display.bubbleTransparentGlassEnabled -> {
-            TransparentGlassBubbleBox(
-                cornerRadius = cornerRadius,
-                bubbleAlpha = bubbleAlpha,
-                onClick = onClick,
-                content = content,
-            )
-            return
-        }
+    if (display.bubbleTransparentGlassEnabled) {
+        TransparentGlassBubbleBox(
+            cornerRadius = cornerRadius,
+            bubbleAlpha = bubbleAlpha,
+            onClick = onClick,
+            content = content,
+        )
+        return
     }
 
     val hasImage = imagePath.isNotBlank() && java.io.File(imagePath).exists()
@@ -830,28 +819,6 @@ private fun TransparentGlassBubbleBox(
         cornerRadius = cornerRadius,
         bubbleAlpha = bubbleAlpha,
         onClick = onClick,
-        frostedTexture = null,
-        content = content,
-    )
-}
-
-/**
- * 磨砂玻璃气泡（Operit 风格）：对聊天背景（壁纸）实时模糊后铺在气泡背景，
- * 叠加半透明玻璃层 + 描边 + 高光 + 阴影；模糊图由 ChatPage 生成一次全局共享，
- * 长消息列表滚动不重复模糊。无壁纸时自动降级为透明玻璃效果。
- */
-@Composable
-private fun FrostedGlassBubbleBox(
-    cornerRadius: Dp,
-    bubbleAlpha: Float,
-    onClick: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
-) {
-    GlassBubbleBox(
-        cornerRadius = cornerRadius,
-        bubbleAlpha = bubbleAlpha,
-        onClick = onClick,
-        frostedTexture = LocalFrostedWallpaper.current,
         content = content,
     )
 }
@@ -861,7 +828,6 @@ private fun GlassBubbleBox(
     cornerRadius: Dp,
     bubbleAlpha: Float,
     onClick: (() -> Unit)? = null,
-    frostedTexture: ImageBitmap?,
     content: @Composable () -> Unit,
 ) {
     val style = glassStyle(bubbleAlpha)
@@ -880,15 +846,6 @@ private fun GlassBubbleBox(
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // 磨砂纹理层（聊天背景的模糊图，严格裁剪在气泡圆角内）
-        if (frostedTexture != null) {
-            Image(
-                bitmap = frostedTexture,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
         // 半透明玻璃层
         Box(
             modifier = Modifier
