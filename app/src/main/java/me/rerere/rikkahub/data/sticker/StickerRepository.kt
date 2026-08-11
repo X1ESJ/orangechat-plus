@@ -116,6 +116,10 @@ class StickerRepository(
             }
             // 只取文件名，剥离任何路径段，防止构造非法对象名
             val safeName = fileName.trim().replace('\\', '/').substringAfterLast('/')
+                .map { ch ->
+                    if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch in "-_.!*'() &$@=;:+,?") ch else '_'
+                }
+                .joinToString("")
             if (safeName.isBlank() || safeName.contains("..") || safeName.contains('/')) {
                 return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
             }
@@ -220,7 +224,30 @@ class StickerRepository(
     /** 校验分组名：非空、不含路径分隔与 .. */
     private fun validGroupName(name: String): Boolean {
         val n = name.trim().trim('/')
-        return n.isNotBlank() && !n.contains('/') && !n.contains("..")
+        return n.isNotBlank() && !n.contains('/') && !n.contains("..") && isValidStickerName(n)
+    }
+
+    /** 读取响应 body 用于诊断（截断 200 字符，防止超长 JSON 刷屏） */
+    private fun errorBodyOf(response: okhttp3.Response): String {
+        val body = try {
+            response.body?.string()?.take(200)
+        } catch (e: Exception) {
+            null
+        }
+        return body?.takeIf { it.isNotBlank() } ?: ""
+    }
+
+    /**
+     * Supabase Storage 对象名校验（isValidKey 字符集）：
+     * 只允许 ASCII 安全字符；中文、emoji、空格以外的字符会被服务端以 400 InvalidKey 拒绝。
+     */
+    private fun isValidStickerName(name: String): Boolean {
+        val n = name.trim().trim('/')
+        if (n.isBlank() || n.contains("..") || n.endsWith('/')) return false
+        return n.all { ch ->
+            ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
+                ch in "/-_.!*'() &$@=;:+,?"
+        }
     }
 
     /** 创建分组：上传 0 字节占位对象 {group}/.keep（列表即可见，面板过滤非图片） */
@@ -302,7 +329,7 @@ class StickerRepository(
                 try {
                     client.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) {
-                            return@withContext Result.failure(IOException("重命名分组失败（${response.code}）"))
+                            return@withContext Result.failure(IOException("重命名分组失败（${response.code}）${errorBodyOf(response)}"))
                         }
                     }
                 } catch (e: Exception) {
@@ -335,33 +362,38 @@ class StickerRepository(
             }
             val baseUrl = config.supabaseUrl.trimEnd('/')
             val bucket = config.bucketName.trim('/')
-            for (key in members) {
-                val request = try {
-                    Request.Builder()
-                        .url("$baseUrl/storage/v1/object/$bucket/${key.encodeUrlPathSegment()}")
-                        .delete()
-                        .header("apikey", anonKey)
-                        .header("Authorization", "Bearer $anonKey")
-                        .build()
-                } catch (e: Exception) {
-                    return@withContext Result.failure(StickerLoadException.Unknown(e))
-                }
-                try {
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            return@withContext Result.failure(IOException("删除分组失败（${response.code}）"))
-                        }
-                    }
-                } catch (e: Exception) {
-                    return@withContext Result.failure(
-                        when (e) {
-                            is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
-                            is SocketTimeoutException -> StickerLoadException.Timeout(e)
-                            is IOException -> StickerLoadException.RequestFailed(e)
-                            else -> StickerLoadException.Unknown(e)
-                        }
+            // remove API 批量删除（JSON body，兼容非 ASCII 对象名）
+            val request = try {
+                Request.Builder()
+                    .url("$baseUrl/storage/v1/object/remove")
+                    .post(
+                        json.encodeToString(
+                            mapOf("bucket_id" to bucket, "prefixes" to members)
+                        ).toRequestBody(jsonMediaType)
                     )
+                    .header("apikey", anonKey)
+                    .header("Authorization", "Bearer $anonKey")
+                    .build()
+            } catch (e: Exception) {
+                return@withContext Result.failure(StickerLoadException.Unknown(e))
+            }
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IOException("删除分组失败（${response.code}）${errorBodyOf(response)}")
+                        )
+                    }
                 }
+            } catch (e: Exception) {
+                return@withContext Result.failure(
+                    when (e) {
+                        is UnknownHostException -> StickerLoadException.NetworkUnavailable(e)
+                        is SocketTimeoutException -> StickerLoadException.Timeout(e)
+                        is IOException -> StickerLoadException.RequestFailed(e)
+                        else -> StickerLoadException.Unknown(e)
+                    }
+                )
             }
             Result.success(Unit)
         }
@@ -403,7 +435,7 @@ class StickerRepository(
             try {
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        return@withContext Result.failure(IOException("移动失败（${response.code}）"))
+                        return@withContext Result.failure(IOException("移动失败（${response.code}）${errorBodyOf(response)}"))
                     }
                     Result.success(Unit)
                 }
@@ -472,7 +504,7 @@ class StickerRepository(
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "Supabase rename failed: ${response.code} ${response.message}")
-                        return@withContext Result.failure(IOException("重命名失败（${response.code}）"))
+                        return@withContext Result.failure(IOException("重命名失败（${response.code}）${errorBodyOf(response)}"))
                     }
                     Result.success(Unit)
                 }
@@ -508,10 +540,17 @@ class StickerRepository(
             }
             val baseUrl = config.supabaseUrl.trimEnd('/')
             val bucket = config.bucketName.trim('/')
+            // 用 remove API（POST /object/remove，JSON body）而非对象 DELETE：
+            // 中文等非 ASCII 对象名走 URL 路径会被服务端 400 InvalidKey 拒绝，
+            // remove 的 prefixes 走 JSON body，可正常删除任意名字的对象。
             val request = try {
                 Request.Builder()
-                    .url("$baseUrl/storage/v1/object/$bucket/${safeKey.encodeUrlPathSegment()}")
-                    .delete()
+                    .url("$baseUrl/storage/v1/object/remove")
+                    .post(
+                        json.encodeToString(
+                            mapOf("bucket_id" to bucket, "prefixes" to listOf(safeKey))
+                        ).toRequestBody(jsonMediaType)
+                    )
                     .header("apikey", anonKey)
                     .header("Authorization", "Bearer $anonKey")
                     .build()
@@ -523,7 +562,9 @@ class StickerRepository(
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "Supabase delete failed: ${response.code} ${response.message}")
-                        return@withContext Result.failure(IOException("删除失败（${response.code}）"))
+                        return@withContext Result.failure(
+                            IOException("删除失败（${response.code}）${errorBodyOf(response)}")
+                        )
                     }
                     Result.success(Unit)
                 }

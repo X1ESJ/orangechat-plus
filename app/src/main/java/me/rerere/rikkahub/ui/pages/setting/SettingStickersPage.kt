@@ -152,6 +152,16 @@ fun SettingStickersPage() {
         settingsStore.update { it.copy(stickerSetting = StickerSetting(supabaseUrl = url, anonKey = cleaned, bucketName = bucket)) }
     }
 
+    // Supabase 对象名仅允许 ASCII 安全字符（中文等会导致 400 InvalidKey），本地先拦截并提示
+    fun isValidStickerName(name: String): Boolean {
+        val n = name.trim().trim('/')
+        if (n.isBlank() || n.contains("..") || n.endsWith('/')) return false
+        return n.all { ch ->
+            ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
+                ch in "/-_.!*'() &$@=;:+,?"
+        }
+    }
+
     // ── 分组管理状态 ──
     var groups by remember { mutableStateOf<List<String>>(emptyList()) }
     var groupsReloadKey by remember { mutableIntStateOf(0) }
@@ -354,6 +364,7 @@ fun SettingStickersPage() {
     // 新建分组对话框
     if (showCreateGroup) {
         var groupName by remember { mutableStateOf("") }
+        val groupNameValid = isValidStickerName(groupName)
         AlertDialog(
             onDismissRequest = { showCreateGroup = false },
             title = { Text("新建分组") },
@@ -363,11 +374,17 @@ fun SettingStickersPage() {
                     onValueChange = { groupName = it.trim() },
                     label = { Text("分组名称") },
                     singleLine = true,
+                    isError = groupName.isNotBlank() && !groupNameValid,
+                    supportingText = {
+                        if (groupName.isNotBlank() && !groupNameValid) {
+                            Text("仅支持字母、数字、- _ . 空格及部分符号（不支持中文）")
+                        }
+                    },
                 )
             },
             confirmButton = {
                 TextButton(
-                    enabled = groupName.isNotBlank() && !groupBusy,
+                    enabled = groupNameValid && !groupBusy,
                     onClick = {
                         groupBusy = true
                         scope.launch {
@@ -394,6 +411,7 @@ fun SettingStickersPage() {
     // 重命名分组对话框
     renameGroupTarget?.let { oldGroup ->
         var groupName by remember(oldGroup) { mutableStateOf(oldGroup) }
+        val groupNameValid = isValidStickerName(groupName)
         AlertDialog(
             onDismissRequest = { renameGroupTarget = null },
             title = { Text("重命名分组") },
@@ -403,11 +421,17 @@ fun SettingStickersPage() {
                     onValueChange = { groupName = it.trim() },
                     label = { Text("新分组名称") },
                     singleLine = true,
+                    isError = groupName.isNotBlank() && !groupNameValid,
+                    supportingText = {
+                        if (groupName.isNotBlank() && !groupNameValid) {
+                            Text("仅支持字母、数字、- _ . 空格及部分符号（不支持中文）")
+                        }
+                    },
                 )
             },
             confirmButton = {
                 TextButton(
-                    enabled = groupName.isNotBlank() && !groupBusy,
+                    enabled = groupNameValid && !groupBusy,
                     onClick = {
                         groupBusy = true
                         scope.launch {

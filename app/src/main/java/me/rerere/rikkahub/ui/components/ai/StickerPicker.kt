@@ -315,6 +315,10 @@ fun StickerPicker(
     // 重命名对话框
     renameTarget?.let { target ->
         var newName by remember(target) { mutableStateOf(target.name.substringBeforeLast('.')) }
+        val newNameValid = newName.isNotBlank() && newName.all { ch ->
+            ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
+                ch in "-_.!*'() &$@=;:+,?"
+        }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             title = { Text("重命名表情包") },
@@ -324,11 +328,17 @@ fun StickerPicker(
                     onValueChange = { newName = it },
                     label = { Text("新名称") },
                     singleLine = true,
+                    isError = newName.isNotBlank() && !newNameValid,
+                    supportingText = {
+                        if (newName.isNotBlank() && !newNameValid) {
+                            Text("仅支持字母、数字、- _ . 空格及部分符号（不支持中文）")
+                        }
+                    },
                 )
             },
             confirmButton = {
                 TextButton(
-                    enabled = newName.isNotBlank() && !managing,
+                    enabled = newNameValid && !managing,
                     onClick = {
                         managing = true
                         scope.launch {
@@ -337,10 +347,11 @@ fun StickerPicker(
                                     reloadKey++
                                 }
                                 .onFailure {
-                                    uiState = StickerPickerUiState.Error(
-                                        message = "重命名失败：${it.message}",
-                                        action = StickerPickerAction.Retry,
-                                    )
+                                    // 失败不覆盖列表（避免面板闪成错误页），仅 Toast 提示
+                                    android.widget.Toast.makeText(
+                                        context, "重命名失败：${it.message}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             managing = false
                             renameTarget = null
@@ -371,10 +382,11 @@ fun StickerPicker(
                                     reloadKey++
                                 }
                                 .onFailure {
-                                    uiState = StickerPickerUiState.Error(
-                                        message = "删除失败：${it.message}",
-                                        action = StickerPickerAction.Retry,
-                                    )
+                                    // 失败不覆盖列表（避免面板闪成错误页），仅 Toast 提示
+                                    android.widget.Toast.makeText(
+                                        context, "删除失败：${it.message}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             managing = false
                             deleteTarget = null
@@ -412,10 +424,11 @@ fun StickerPicker(
                                     repository.moveSticker(config, target.key, group)
                                         .onSuccess { reloadKey++ }
                                         .onFailure {
-                                            uiState = StickerPickerUiState.Error(
-                                                message = "移动失败：${it.message}",
-                                                action = StickerPickerAction.Retry,
-                                            )
+                                            // 失败不覆盖列表（避免面板闪成错误页），仅 Toast 提示
+                                            android.widget.Toast.makeText(
+                                                context, "移动失败：${it.message}",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
                                         }
                                     managing = false
                                     moveTarget = null

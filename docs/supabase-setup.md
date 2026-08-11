@@ -168,3 +168,8 @@ using (bucket_id = 'stickers');
 > - `storage.objects` 的 update 策略对 move 操作生效；若不想开放删除，跳过 DELETE 策略即可，长按删除会返回权限错误提示。
 > - 若按用户目录隔离（见 4.3 节），以上每条策略的 `bucket_id = 'stickers'` 后可追加 `and storage.foldername(name)[1] = 'mine'`，把 update/delete 也限定在该目录内。
 > - 重命名/删除成功后 App 会自动刷新列表；move 后旧公开 URL 失效，聊天记录中的旧图片链接将无法再加载。
+
+> ### 对象名限制（重要）
+> - Supabase Storage 的对象名**只允许 ASCII 安全字符**（字母、数字、`- _ . ! * ' ( ) 空格 & $ @ = ; : + , ? /`）。
+> - **中文、emoji 等非 ASCII 名称会被服务端以 `400 InvalidKey` 拒绝**。App 内创建分组/重命名时已做本地校验并提示；通过网页/其他工具上传的中文名对象可以显示，但无法在 App 内重命名（删除走 remove API，中文名也可删除）。
+> - App 内上传图片时，非 ASCII 文件名会自动替换为 `_`，不会失败。
